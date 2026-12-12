@@ -89,8 +89,8 @@ const GoogleGIcon = ({ className = "h-4 w-4" }: { className?: string }) => (
   </svg>
 );
 
-const GOOGLE_RATING = "4.8";
-const GOOGLE_REVIEW_COUNT = 131;
+const GOOGLE_RATING = "4.9";
+const GOOGLE_REVIEW_COUNT = 164;
 // TODO: replace with the exact Google Maps / Business place link
 const GOOGLE_REVIEWS_URL = "https://www.google.com/search?q=Doctor+At+Home+Bhopal+reviews";
 

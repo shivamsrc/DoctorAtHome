@@ -179,3 +179,57 @@
     box-shadow: var(--shadow-elevated);
   }
 }
+
+/* DoctorAtHome homepage typography + gallery pagination */
+.font-display {
+  font-family: "Playfair Display", Georgia, serif;
+}
+
+.home-gallery .swiper-pagination {
+  bottom: 0 !important;
+}
+
+.home-gallery .swiper-pagination-bullet {
+  width: 7px;
+  height: 7px;
+  background: #64748b;
+  opacity: 0.35;
+}
+
+.home-gallery .swiper-pagination-bullet-active {
+  width: 22px;
+  border-radius: 999px;
+  background: #0f9488;
+  opacity: 1;
+  transition: width 180ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-gallery *,
+  .font-display {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+.font-display {
+  font-family: "Playfair Display", Georgia, serif;
+}
+
+.home-gallery .swiper-pagination {
+  bottom: 0 !important;
+}
+
+.home-gallery .swiper-pagination-bullet {
+  width: 7px;
+  height: 7px;
+  background: #789087;
+  opacity: 0.38;
+}
+
+.home-gallery .swiper-pagination-bullet-active {
+  width: 24px;
+  border-radius: 999px;
+  background: #347f6d;
+  opacity: 1;
+  transition: width 180ms ease;
+}
