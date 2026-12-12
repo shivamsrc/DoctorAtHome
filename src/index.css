@@ -1,53 +1,36 @@
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600;700&family=DM+Sans:wght@300;400;500;600;700&display=swap');
+@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Lora:wght@400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Inconsolata:wght@400;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
-@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600;700&family=DM+Sans:wght@300;400;500;600;700&display=swap');
-
-@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap");
-
-@import url("https://fonts.googleapis.com/css2?family=Lora:wght@400;500;600;700&display=swap");
-
-@import url("https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400;1,700&display=swap");
-
-@import url("https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600;700&display=swap");
-
-@import url("https://fonts.googleapis.com/css2?family=Inconsolata:wght@400;700&display=swap");
-
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
-
-@import url("https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap");
 
 @layer base {
   :root {
     --background: 0 0% 96%;
     --foreground: 0 0% 9%;
-
     --card: 0 0% 98%;
     --card-foreground: 0 0% 9%;
-
     --popover: 0 0% 89%;
     --popover-foreground: 0 0% 9%;
-
     --primary: 161 93% 30%;
     --primary-foreground: 151 80% 95%;
-
     --secondary: 0 0% 32%;
     --secondary-foreground: 0 0% 98%;
-
     --muted: 0 0% 63%;
     --muted-foreground: 0 0% 9%;
-
     --accent: 166 76% 96%;
     --accent-foreground: 173 80% 40%;
-
     --destructive: 0 72% 50%;
     --destructive-foreground: 0 85% 97%;
-
     --border: 0 0% 83%;
     --input: 0 0% 83%;
     --ring: 161 93% 30%;
-
     --radius: 0.75rem;
 
     --sidebar-background: 0 0% 98%;
@@ -65,15 +48,18 @@
     --shadow-soft: 0 4px 20px -4px hsl(200 25% 15% / 0.08);
     --shadow-card: 0 8px 30px -8px hsl(200 25% 15% / 0.1);
     --shadow-elevated: 0 20px 60px -15px hsl(200 25% 15% / 0.15);
+
     --chart-1: 158 64% 51%;
     --chart-2: 141 69% 58%;
     --chart-3: 172 66% 50%;
     --chart-4: 82 77% 55%;
     --chart-5: 0 0% 45%;
     --sidebar: 0 0% 98%;
+
     --font-sans: 'Work Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
     --font-serif: 'Lora', ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif;
     --font-mono: 'Inconsolata', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+
     --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
     --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
     --shadow-sm: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 1px 2px -1px hsl(0 0% 0% / 0.1);
@@ -130,9 +116,7 @@
     --shadow-xl: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 8px 10px -1px hsl(0 0% 0% / 0.1);
     --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);
   }
-}
 
-@layer base {
   * {
     @apply border-border;
   }
@@ -155,62 +139,15 @@
     background-clip: text;
   }
 
-  .bg-gradient-primary {
-    background: var(--gradient-primary);
-  }
-
-  .bg-gradient-hero {
-    background: var(--gradient-hero);
-  }
-
-  .bg-gradient-warm {
-    background: var(--gradient-warm);
-  }
-
-  .shadow-soft {
-    box-shadow: var(--shadow-soft);
-  }
-
-  .shadow-card {
-    box-shadow: var(--shadow-card);
-  }
-
-  .shadow-elevated {
-    box-shadow: var(--shadow-elevated);
-  }
+  .bg-gradient-primary { background: var(--gradient-primary); }
+  .bg-gradient-hero { background: var(--gradient-hero); }
+  .bg-gradient-warm { background: var(--gradient-warm); }
+  .shadow-soft { box-shadow: var(--shadow-soft); }
+  .shadow-card { box-shadow: var(--shadow-card); }
+  .shadow-elevated { box-shadow: var(--shadow-elevated); }
 }
 
 /* DoctorAtHome homepage typography + gallery pagination */
-.font-display {
-  font-family: "Playfair Display", Georgia, serif;
-}
-
-.home-gallery .swiper-pagination {
-  bottom: 0 !important;
-}
-
-.home-gallery .swiper-pagination-bullet {
-  width: 7px;
-  height: 7px;
-  background: #64748b;
-  opacity: 0.35;
-}
-
-.home-gallery .swiper-pagination-bullet-active {
-  width: 22px;
-  border-radius: 999px;
-  background: #0f9488;
-  opacity: 1;
-  transition: width 180ms ease;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .home-gallery *,
-  .font-display {
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
-  }
-}
 .font-display {
   font-family: "Playfair Display", Georgia, serif;
 }
@@ -232,4 +169,12 @@
   background: #347f6d;
   opacity: 1;
   transition: width 180ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-gallery *,
+  .font-display {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

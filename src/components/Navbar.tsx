@@ -8,7 +8,7 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
-import logo from "../assets/doctor-home-logo.png";
+import logo from "../assets/doctor-home-logo-cropped.png";
 
 const SESSION_KEY = "dah_patient_session_token";
 const PHONE_TEL = "tel:+919203634407";
@@ -170,11 +170,12 @@ const Navbar = () => {
       <div className="w-full max-w-screen-xl mx-auto flex items-center justify-between h-[76px] px-4 xl:px-6">
 
         {/* Logo */}
-        <Link to="/" className={`flex items-center gap-2.5 flex-shrink-0 rounded-lg ${focusRing}`}>
-          <img src={logo} alt="DoctorAtHome" className="h-12 md:h-14 w-auto" />
-          <span className="font-extrabold text-lg md:text-xl tracking-tight bg-gradient-to-r from-[#0A2558] via-[#1a56b0] to-[#14B8A6] bg-clip-text text-transparent">
-            DoctorAtHome
-          </span>
+        <Link to="/" className={`flex items-center flex-shrink-0 rounded-lg ${focusRing}`}>
+          <img
+            src={logo}
+            alt="Doctor At Home Bhopal"
+            className="h-14 md:h-16 w-auto object-contain"
+          />
         </Link>
 
         {/* Desktop nav */}
