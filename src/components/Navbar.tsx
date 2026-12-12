@@ -22,9 +22,10 @@ const mainLinks: { to: string; label: string; menu?: boolean }[] = [
   { to: "/", label: "Home" },
   { to: "/services", label: "Services", menu: true },
   { to: "/doctors", label: "Doctors" },
+  { to: "/about", label: "About Us" },
+  { to: "/work-with-us", label: "Work With Us" },
   { to: "/contact", label: "Contact" },
 ];
-
 // TODO: if the Services page has section ids, point each `to` at them (e.g. "/services#elder-care").
 const serviceMenu = [
   { to: "/services", label: "Doctor Home Visit", desc: "Consultation & treatment at home",  icon: Stethoscope, accent: "#2563eb", iconBg: "rgba(59,130,246,0.1)" },
