@@ -96,10 +96,10 @@ const Footer = () => {
                 </a>
 
                 <a
-                  href="#"
-                  onClick={(e) => e.preventDefault()}
+                  href="https://x.com/DoctorAtHome247"
+                  target="_blank"
+                  rel="noopener noreferrer"
                   aria-label="X"
-                  title="X account link coming soon"
                   className="text-black transition-all duration-200 hover:scale-110 hover:opacity-60"
                 >
                   <svg
