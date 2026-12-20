@@ -65,12 +65,32 @@ export default function DoctorLogin() {
     try {
       if (password.length < 8) throw new Error("Password must be at least 8 characters.");
       if (mode === "signup") {
+        // 1) Email already registered (e.g. an admin who also wants to be a doctor)?
+        //    Then the right password signs them in and the dashboard sends them to the profile form.
+        const signIn = await supabase.auth.signInWithPassword({ email, password });
+        if (!signIn.error && signIn.data.session) {
+          navigate("/doctor/dashboard", { replace: true });
+          return;
+        }
+        if (signIn.error && /email not confirmed/i.test(signIn.error.message)) {
+          throw new Error("Please confirm your email first (check your inbox), then try again.");
+        }
+
+        // 2) New email -> create the account
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
           options: { emailRedirectTo: redirectTo },
         });
         if (error) throw error;
+
+        // Supabase returns a fake user (no identities) when the email already exists
+        if (data.user && data.user.identities && data.user.identities.length === 0) {
+          throw new Error(
+            "This email already has an account. Enter your correct password here, or use Sign in / Forgot password."
+          );
+        }
+
         if (data.session) navigate("/doctor/dashboard");
         else setInfo("Check your email and click the confirmation link, then sign in.");
       } else {
