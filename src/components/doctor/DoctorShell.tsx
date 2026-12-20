@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import logo from "@/assets/doctor-home-logo.png";
+import brandLogo from "@/assets/doctor-home-logo-cropped.png";
 
 export const inputCls =
   "w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50 text-[15px] text-slate-900 placeholder:text-slate-400 outline-none transition focus:bg-white focus:border-[#14B8A6] focus:ring-4 focus:ring-[#14B8A6]/15";
@@ -45,12 +45,14 @@ export default function DoctorShell({
         <div className="flex items-center justify-between mb-6">
           <Link
             to="/"
-            className="inline-flex items-center gap-2.5 rounded-2xl bg-white pl-2 pr-4 py-1.5 shadow"
+            aria-label="Doctor At Home home"
+            className="inline-flex items-center rounded-2xl bg-white px-3 py-2 shadow"
           >
-            <img src={logo} alt="" className="h-9 w-9 object-contain" />
-            <span className="font-extrabold text-[#0A2558] text-[15px] tracking-tight">
-              DoctorAtHome
-            </span>
+            <img
+              src={brandLogo}
+              alt="Doctor At Home Bhopal"
+              className="h-11 w-auto object-contain"
+            />
           </Link>
           {onLogout && (
             <button

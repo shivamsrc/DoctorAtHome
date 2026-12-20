@@ -1,5 +1,7 @@
 import type { CSSProperties } from "react";
 import type jsPDF from "jspdf";
+import brandLogo from "@/assets/doctor-home-logo-cropped.png";
+import pdfHeader from "@/assets/pdf-header.jpg";
 
 export interface Appointment {
   id: string;
@@ -13,6 +15,8 @@ export interface Appointment {
   status: string;
   assigned_doctor: string;
   created_at: string;
+  doctor_id?: string | null;
+  is_follow_up?: boolean;
 }
 
 // ── Design tokens ─────────────────────────────────────────────────────────
@@ -46,6 +50,26 @@ export const quickPickSt: CSSProperties = {
 
 export const NAVY: [number, number, number] = [10, 37, 88];
 export const TEAL: [number, number, number] = [20, 184, 166];
+
+// ── PDF page geometry (header image is 1310 x 321 px) ─────────────────────
+export const HEADER_W = 164;
+export const HEADER_H = (HEADER_W * 321) / 1310; // ≈ 40.2 mm
+export const BANNER_Y = 43;
+export const CONTENT_TOP = 56;
+
+// "2026-12-19" -> "19/12/2026"
+export const fmtDate = (iso: string): string => {
+  if (!iso) return "-";
+  const [y, m, d] = iso.split("-");
+  return y && m && d ? `${d}/${m}/${y}` : iso;
+};
+
+// Adds "Dr. " in front of a doctor's name only if it is not already there
+export const withDr = (name?: string | null): string => {
+  const n = (name || "").trim();
+  if (!n) return "";
+  return /^dr\.?\s/i.test(n) ? n : `Dr. ${n}`;
+};
 
 // Converts a rupee amount into words (Indian numbering: lakh/crore), e.g. 1158 -> "One Thousand One Hundred Fifty Eight"
 export const numberToWordsINR = (num: number): string => {
@@ -91,6 +115,16 @@ export const loadImageAsDataUrl = (url: string): Promise<string> =>
       .catch(reject);
   });
 
+// Header image + brand logo are preloaded once, so every PDF can use them
+let headerImgData: string | null = null;
+let brandLogoData: string | null = null;
+loadImageAsDataUrl(pdfHeader)
+  .then((d) => { headerImgData = d; })
+  .catch(() => { /* fallback header will be used */ });
+loadImageAsDataUrl(brandLogo)
+  .then((d) => { brandLogoData = d; })
+  .catch(() => { /* fallback logo will be used */ });
+
 // Draws a horizontal gradient rectangle by stepping through interpolated colors
 export const drawGradientRect = (
   doc: jsPDF, x: number, y: number, w: number, h: number,
@@ -107,9 +141,7 @@ export const drawGradientRect = (
   }
 };
 
-// Clean gradient title bar used for every content section — bold white text, small
-// colored tick on the left. No hand-drawn icon glyphs (they don't render cleanly
-// at this scale in jsPDF) — just solid, confident typography.
+// Clean gradient title bar used for every content section
 export const drawSectionHeader = (
   doc: jsPDF, x: number, y: number, w: number, h: number, title: string
 ) => {
@@ -126,43 +158,51 @@ export const drawSectionHeader = (
   return y + 12;
 };
 
-// Draws the shared clinic header (logo, name, contact block) used by both prescription and invoice PDFs
+// Gradient title banner under the header ("PRESCRIPTION", "TAX INVOICE / BILL")
+export const drawDocBanner = (doc: jsPDF, title: string) => {
+  drawGradientRect(doc, 0, BANNER_Y, 210, 9, NAVY, TEAL);
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12.5);
+  doc.text(title, 105, BANNER_Y + 6.2, { align: "center", charSpace: 1 });
+  doc.setTextColor(20, 20, 20);
+};
+
+// Shared clinic header. Uses the designed header image (centered);
+// if the image could not load, a simple logo + contact header is drawn instead.
 export const drawDocHeader = (doc: jsPDF, logoDataUrl: string, marginL: number, marginR: number) => {
   const pageWidth = 210;
 
-  // Soft background wash behind the whole header
+  if (headerImgData) {
+    try {
+      doc.addImage(headerImgData, "JPEG", (pageWidth - HEADER_W) / 2, 1, HEADER_W, HEADER_H);
+      return;
+    } catch { /* fall through to the simple header */ }
+  }
+
+  // ── Fallback header ──
   doc.setFillColor(248, 251, 253);
   doc.rect(0, 0, pageWidth, 40, "F");
 
-  // Logo — plain, no boxed background
-  try { doc.addImage(logoDataUrl, "PNG", marginL, 6, 26, 26); } catch { /* ignore if logo fails to load */ }
+  const img = brandLogoData ?? logoDataUrl;
+  try {
+    const props = doc.getImageProperties(img);
+    const maxW = 78;
+    const maxH = 30;
+    const ratio = props.width / props.height;
+    let w = maxW;
+    let h = w / ratio;
+    if (h > maxH) {
+      h = maxH;
+      w = h * ratio;
+    }
+    doc.addImage(img, "PNG", marginL, 5 + (maxH - h) / 2, w, h);
+  } catch { /* ignore if logo fails to load */ }
 
-  const textX = marginL + 30;
-  doc.setTextColor(10, 37, 88);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(23);
-  doc.text("DoctorAtHome", textX, 17);
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.8);
-  doc.setTextColor(15, 118, 110);
-  doc.text("P R O F E S S I O N A L   H E A L T H C A R E   S E R V I C E S", textX, 22.8);
-
-  // Punch line — plain centered small-caps text, no flanking rule lines
-  // (the lines previously here sat too close to the letters and read as
-  // cutting through the text, so they've been removed).
-  const punch = "AT YOUR DOORSTEP";
-  doc.setFontSize(7.3);
-  doc.setTextColor(10, 37, 88);
-  const punchSpaced = punch.split("").join(" ");
-  doc.text(punchSpaced, textX, 27.8);
-
-  // Right-side contact block — plain, clean typography, no icon glyphs
   doc.setFont("helvetica", "bold");
   doc.setFontSize(6.8);
   doc.setTextColor(100, 116, 139);
   doc.text("FOR APPOINTMENTS & QUERIES", marginR, 9, { align: "right" });
-  doc.setFont("helvetica", "bold");
   doc.setFontSize(13.5);
   doc.setTextColor(10, 37, 88);
   doc.text("9203634407", marginR, 15, { align: "right" });
@@ -170,21 +210,14 @@ export const drawDocHeader = (doc: jsPDF, logoDataUrl: string, marginL: number, 
   doc.setFontSize(8);
   doc.setTextColor(71, 85, 105);
   doc.text("www.doctorathome247.com", marginR, 20, { align: "right" });
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
-  doc.setTextColor(10, 37, 88);
-  doc.text("Doctor at Home Clinic", marginR, 26, { align: "right" });
-  doc.setFont("helvetica", "normal");
   doc.setFontSize(6.8);
-  doc.setTextColor(100, 116, 139);
   doc.text("Shubh Business Zone, Ayodhya Bypass", marginR, 30.4, { align: "right" });
   doc.text("Bhopal, Madhya Pradesh", marginR, 34.4, { align: "right" });
 
-  // Gradient accent line closing the header
   drawGradientRect(doc, 0, 39.2, pageWidth, 1, NAVY, TEAL);
 };
 
-// Draws the shared footer band used by both prescription and invoice PDFs
+// Shared footer band
 export const drawDocFooter = (doc: jsPDF, pageWidth: number) => {
   drawGradientRect(doc, 0, 282, pageWidth, 0.9, TEAL, NAVY);
   drawGradientRect(doc, 0, 283, pageWidth, 14, NAVY, [13, 58, 138]);
@@ -225,4 +258,13 @@ export const drawDocFooter = (doc: jsPDF, pageWidth: number) => {
   doc.setTextColor(255, 255, 255);
   doc.text("Care · Compassion", 182, 288, { align: "center" });
   doc.text("Convenience", 182, 292, { align: "center" });
+};
+
+// Draws the footer band on every page of the document (call once, at the very end)
+export const drawAllFooters = (doc: jsPDF) => {
+  const total = doc.getNumberOfPages();
+  for (let i = 1; i <= total; i++) {
+    doc.setPage(i);
+    drawDocFooter(doc, 210);
+  }
 };

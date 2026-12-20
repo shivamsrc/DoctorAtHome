@@ -10,6 +10,7 @@ import {
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import logo from "../../assets/doctor-home-logo.png";
+import newLogo from "../../assets/doctor-home-logo-cropped.png";
 
 import { COLORS, FONT_HEADING, FONT_BODY, type Appointment } from "./pdfShared";
 import {
@@ -20,6 +21,8 @@ import {
   InvoiceModal, emptyInvoiceForm, buildInvoicePdf,
   type InvoiceForm,
 } from "./InvoiceModal";
+import DoctorsAdminPanel from "./DoctorsAdminPanel";
+import { openDocument, type DocKind } from "@/lib/documents";
 
 const fontLinkId = "dah-crm-font";
 if (typeof document !== "undefined" && !document.getElementById(fontLinkId)) {
@@ -96,6 +99,28 @@ const Avatar = ({ name, size = 40 }: { name: string; size?: number }) => {
   );
 };
 
+// Admin's own avatar: Google photo if available, otherwise initials (e.g. "DE")
+const AdminAvatar = ({ src, email, size = 36 }: { src: string | null; email: string | null; size?: number }) => {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setFailed(false); }, [src]);
+  if (src && !failed) {
+    return (
+      <img
+        src={src}
+        alt=""
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        style={{ width: size, height: size, borderRadius: "50%", objectFit: "cover", flexShrink: 0, display: "block" }}
+      />
+    );
+  }
+  return (
+    <div style={{ width: size, height: size, borderRadius: "50%", background: COLORS.navy, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: FONT_HEADING, fontWeight: 700, fontSize: size * 0.36, flexShrink: 0 }}>
+      {(email || "AD").slice(0, 2).toUpperCase()}
+    </div>
+  );
+};
+
 const StatusBadge = ({ status }: { status: string }) => {
   const st = STATUS_STYLES[status] ?? STATUS_STYLES.Pending;
   return (
@@ -130,6 +155,7 @@ const emptyQuickCreate = (): QuickCreateForm => ({
 const AdminCRM = () => {
   const [authed, setAuthed] = useState(false);
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
+  const [adminAvatar, setAdminAvatar] = useState<string | null>(null);
   const [checking, setChecking] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -139,10 +165,8 @@ const AdminCRM = () => {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Appointment | null>(null);
   const [view, setView] = useState<"bookings" | "doctors" | "analytics" | "calendar">("bookings");
+  const [focusDoctorId, setFocusDoctorId] = useState<string | null>(null);
   const [pdfMonth, setPdfMonth] = useState("all");
-  const [newDoctorName, setNewDoctorName] = useState("");
-  const [newDoctorMobile, setNewDoctorMobile] = useState("");
-  const [newDoctorSpecialization, setNewDoctorSpecialization] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
@@ -176,7 +200,22 @@ const AdminCRM = () => {
   const [invoiceForm, setInvoiceForm] = useState<InvoiceForm | null>(null);
   const [invoiceSubmitting, setInvoiceSubmitting] = useState(false);
 
+  const [openingDoc, setOpeningDoc] = useState<DocKind | null>(null);
+
   const queryClient = useQueryClient();
+
+  // Private prescription / invoice ko signed link se naye tab mein kholo
+  const viewDoc = async (kind: DocKind) => {
+    if (!selected) return;
+    setOpeningDoc(kind);
+    try {
+      await openDocument(kind, selected.id);
+    } catch (e: any) {
+      showToast("Could not open document: " + (e?.message || "Unknown error"), "error");
+    } finally {
+      setOpeningDoc(null);
+    }
+  };
 
   // Close avatar dropdown on outside click
   useEffect(() => {
@@ -195,6 +234,9 @@ const AdminCRM = () => {
   }, [selected?.id]);
 
   useEffect(() => {
+    const photoOf = (user: any): string | null =>
+      user?.user_metadata?.avatar_url || user?.user_metadata?.picture || null;
+
     const checkSession = async () => {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { setAuthed(false); setChecking(false); return; }
@@ -205,12 +247,14 @@ const AdminCRM = () => {
         .eq("role", "admin");
       setAuthed(!!data && data.length > 0);
       setAdminEmail(session.user.email ?? null);
+      setAdminAvatar(photoOf(session.user));
       setChecking(false);
     };
     checkSession();
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, session) => {
-      if (!session) { setAuthed(false); setAdminEmail(null); return; }
+      if (!session) { setAuthed(false); setAdminEmail(null); setAdminAvatar(null); return; }
       setAdminEmail(session.user.email ?? null);
+      setAdminAvatar(photoOf(session.user));
       supabase.from("user_roles").select("role").eq("user_id", session.user.id).eq("role", "admin")
         .then(({ data }) => setAuthed(!!data?.length));
     });
@@ -246,10 +290,14 @@ const AdminCRM = () => {
     queryFn: async () => {
       const { data, error } = await supabase.from("doctors").select("*").order("name");
       if (error) throw error;
-      return data;
+      return data as any[];
     },
     enabled: authed,
+    refetchInterval: 30000, // new doctor signups show up without a refresh
   });
+  // Only verified doctors can be assigned to bookings or counted in analytics
+  const approvedDoctors = (doctors ?? []).filter((d: any) => !d.status || d.status === "approved");
+  const pendingDoctors = (doctors ?? []).filter((d: any) => d.status === "pending");
 
   // All invoices, used for the Analytics tab (revenue totals)
   const { data: allInvoices } = useQuery({
@@ -287,7 +335,7 @@ const AdminCRM = () => {
   });
 
   const updateMutation = useMutation({
-    mutationFn: async ({ id, updates }: { id: string; updates: Record<string, string> }) => {
+    mutationFn: async ({ id, updates }: { id: string; updates: Record<string, any> }) => {
       const { error } = await supabase.from("appointments").update(updates).eq("id", id);
       if (error) throw error;
     },
@@ -306,25 +354,6 @@ const AdminCRM = () => {
       queryClient.invalidateQueries({ queryKey: ["admin-appointments"] });
       setSelected(null);
     },
-  });
-
-  const addDoctorMutation = useMutation({
-    mutationFn: async (doc: { name: string; mobile: string; specialization: string }) => {
-      const { error } = await supabase.from("doctors").insert([doc]);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["doctors-list"] });
-      setNewDoctorName(""); setNewDoctorMobile(""); setNewDoctorSpecialization("");
-    },
-  });
-
-  const deleteDoctorMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase.from("doctors").delete().eq("id", id);
-      if (error) throw error;
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["doctors-list"] }),
   });
 
   const generateBookingCode = () => {
@@ -455,6 +484,7 @@ const AdminCRM = () => {
     setShowPrescriptionForm(true);
   };
 
+  // PDF -> private storage -> prescriptions row (file path save hota hai) -> WhatsApp (bina public link ke)
   const handleGeneratePrescription = async () => {
     if (!prescriptionForm || !selected) return;
     setPrescriptionSubmitting(true);
@@ -463,10 +493,8 @@ const AdminCRM = () => {
       const doc = buildPrescriptionPdf(prescriptionForm, logoDataUrl);
       const pdfBlob = doc.output("blob");
       const fileName = `prescription-${selected.booking_code}-${Date.now()}.pdf`;
-      const { error: uploadError } = await supabase.storage.from("prescriptions").upload(fileName, pdfBlob, { contentType: "application/pdf", upsert: true });
+      const { error: uploadError } = await supabase.storage.from("prescriptions").upload(fileName, pdfBlob, { contentType: "application/pdf", upsert: false });
       if (uploadError) throw uploadError;
-      const { data: publicUrlData } = supabase.storage.from("prescriptions").getPublicUrl(fileName);
-      const pdfUrl = publicUrlData.publicUrl;
       const { error: insertError } = await supabase.from("prescriptions").insert({
         booking_id: selected.id, patient_name: prescriptionForm.patientName, age_sex: prescriptionForm.ageSex,
         address: prescriptionForm.address, prescription_date: prescriptionForm.date,
@@ -477,14 +505,18 @@ const AdminCRM = () => {
         medicines: prescriptionForm.medicines.filter((m) => m.name.trim()),
         investigations: prescriptionForm.investigations,
         advice: [...prescriptionForm.adviceChecked, ...(prescriptionForm.adviceCustom.trim() ? [prescriptionForm.adviceCustom.trim()] : [])],
-        follow_up: prescriptionForm.followUp, pdf_url: pdfUrl,
+        follow_up: prescriptionForm.followUp, pdf_url: fileName,
       });
       if (insertError) throw insertError;
-      fetch("https://aukzwkiowsfkvhehyfpu.supabase.co/functions/v1/send-whatsapp", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ to: selected.phone, message: `Hello ${prescriptionForm.patientName},\n\nYour prescription from DoctorAtHome is ready.\n\nDownload: ${pdfUrl}\n\n- DoctorAtHome, Bhopal` }),
-      }).catch((err) => console.error("WhatsApp notify failed:", err));
-      showToast("Prescription generated and sent to the patient!", "success");
+      supabase.functions
+        .invoke("send-whatsapp", { body: { kind: "prescription", booking_id: selected.id } })
+        .then(({ error }) => {
+          if (error) {
+            console.error("WhatsApp notify failed:", error);
+            showToast("Prescription saved, but the WhatsApp message could not be sent", "error");
+          }
+        });
+      showToast("Prescription generated and the patient has been notified!", "success");
       queryClient.invalidateQueries({ queryKey: ["prescription-for-booking", selected.id] });
       setShowPrescriptionForm(false);
     } catch (err: any) {
@@ -508,23 +540,25 @@ const AdminCRM = () => {
       const doc = buildInvoicePdf(invoiceForm, logoDataUrl);
       const pdfBlob = doc.output("blob");
       const fileName = `invoice-${selected.booking_code}-${Date.now()}.pdf`;
-      const { error: uploadError } = await supabase.storage.from("invoices").upload(fileName, pdfBlob, { contentType: "application/pdf", upsert: true });
+      const { error: uploadError } = await supabase.storage.from("invoices").upload(fileName, pdfBlob, { contentType: "application/pdf", upsert: false });
       if (uploadError) throw uploadError;
-      const { data: publicUrlData } = supabase.storage.from("invoices").getPublicUrl(fileName);
-      const pdfUrl = publicUrlData.publicUrl;
       const validItems = invoiceForm.items.filter((it) => it.particulars.trim());
       const totalAmount = validItems.reduce((sum, it) => sum + (parseFloat(it.qty) || 0) * (parseFloat(it.rate) || 0), 0);
       const { error: insertError } = await supabase.from("invoices").insert({
         booking_id: selected.id, invoice_number: invoiceForm.billNo,
         items: validItems.map((it) => ({ particulars: it.particulars, qty: parseFloat(it.qty) || 0, rate: parseFloat(it.rate) || 0, amount: (parseFloat(it.qty) || 0) * (parseFloat(it.rate) || 0) })),
-        total_amount: totalAmount, pdf_url: pdfUrl,
+        total_amount: totalAmount, pdf_url: fileName,
       });
       if (insertError) throw insertError;
-      fetch("https://aukzwkiowsfkvhehyfpu.supabase.co/functions/v1/send-whatsapp", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ to: selected.phone, message: `Hello ${invoiceForm.patientName},\n\nYour invoice from DoctorAtHome (Bill No. ${invoiceForm.billNo}) is ready.\n\nDownload: ${pdfUrl}\n\n- DoctorAtHome, Bhopal` }),
-      }).catch((err) => console.error("WhatsApp notify failed:", err));
-      showToast("Invoice generated and sent to the patient!", "success");
+      supabase.functions
+        .invoke("send-whatsapp", { body: { kind: "invoice", booking_id: selected.id } })
+        .then(({ error }) => {
+          if (error) {
+            console.error("WhatsApp notify failed:", error);
+            showToast("Invoice saved, but the WhatsApp message could not be sent", "error");
+          }
+        });
+      showToast("Invoice generated and the patient has been notified!", "success");
       queryClient.invalidateQueries({ queryKey: ["invoice-for-booking", selected.id] });
       setShowInvoiceForm(false);
     } catch (err: any) {
@@ -574,7 +608,7 @@ const AdminCRM = () => {
             <div style={{ width: "100%", maxWidth: 320 }}>
               <div style={{ display: "flex", justifyContent: "center", marginBottom: 20 }}>
                 <div style={{ background: CANVAS, border: `1px solid ${LINE}`, borderRadius: 14, padding: 10 }}>
-                  <img src={logo} alt="Doctor At Home" style={{ height: 48, width: 48, objectFit: "contain" }} />
+                  <img src={newLogo} alt="Doctor At Home" style={{ height: 48, width: 48, objectFit: "contain" }} />
                 </div>
               </div>
               <h2 style={{ fontFamily: FONT_HEADING, fontSize: 21, fontWeight: 700, color: COLORS.navy, textAlign: "center", marginBottom: 4 }}>Welcome back</h2>
@@ -645,17 +679,19 @@ const AdminCRM = () => {
   const thisMonthKey = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
   const monthRevenue = (allInvoices ?? []).filter((inv) => inv.created_at?.slice(0, 7) === thisMonthKey)
     .reduce((sum, inv) => sum + (Number(inv.total_amount) || 0), 0);
-  const doctorStats = (doctors ?? []).map((d: any) => {
+  const doctorStats = approvedDoctors.map((d: any) => {
     const doctorBookings = (appointments ?? []).filter((a) => a.assigned_doctor === d.name);
     const completed = doctorBookings.filter((a) => a.status === "Completed").length;
     return { name: d.name, total: doctorBookings.length, completed };
   }).sort((a, b) => b.total - a.total);
   const maxDoctorBookings = Math.max(1, ...doctorStats.map((d) => d.total));
 
+  const bellCount = counts.Pending + pendingDoctors.length;
+
   const sidebarContent = (
     <>
       <div style={{ padding: sidebarCollapsed ? "20px 14px 16px" : "20px 18px 16px", display: "flex", alignItems: "center", gap: 11, borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
-        <img src={logo} alt="" style={{ height: 30, width: 30, objectFit: "contain", flexShrink: 0, borderRadius: 6, background: "#fff", padding: 2 }} />
+        <img src={newLogo} alt="" style={{ height: 30, width: 30, objectFit: "contain", flexShrink: 0, borderRadius: 6, background: "#fff", padding: 2 }} />
         {!sidebarCollapsed && (
           <div style={{ flex: 1, minWidth: 0 }}>
             <p style={{ fontFamily: FONT_HEADING, fontWeight: 700, fontSize: 14, color: "#fff", margin: 0, lineHeight: 1.25, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>Doctor At Home</p>
@@ -765,23 +801,33 @@ const AdminCRM = () => {
               </>
             )}
 
-            {/* Notification bell */}
+            {/* Notification bell: pending doctors + pending bookings */}
             <div ref={notifRef} style={{ position: "relative", marginLeft: "auto" }}>
               <button onClick={() => setNotifOpen((v) => !v)} style={{ position: "relative", background: CANVAS, border: `1px solid ${LINE}`, borderRadius: 8, padding: 8, cursor: "pointer", color: COLORS.navy, display: "flex" }}>
                 <Bell size={16} />
-                {counts.Pending > 0 && (
+                {bellCount > 0 && (
                   <span style={{ position: "absolute", top: -4, right: -4, background: ROSE, color: "#fff", fontSize: 10, fontWeight: 700, borderRadius: 999, minWidth: 16, height: 16, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 3px" }}>
-                    {counts.Pending}
+                    {bellCount}
                   </span>
                 )}
               </button>
               {notifOpen && (
                 <div style={{ position: "absolute", top: 44, right: 0, width: 280, background: "#fff", border: `1px solid ${LINE}`, borderRadius: 12, boxShadow: "0 12px 32px rgba(15,23,42,0.16)", overflow: "hidden", zIndex: 30 }}>
                   <div style={{ padding: "12px 14px", borderBottom: `1px solid ${LINE}` }}>
-                    <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: INK }}>Pending bookings</p>
+                    <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: INK }}>Needs attention</p>
                   </div>
                   <div style={{ maxHeight: 260, overflowY: "auto" }}>
-                    {(appointments ?? []).filter((a) => a.status === "Pending").length === 0 && (
+                    {pendingDoctors.map((d: any) => (
+                      <button key={d.id} onClick={() => { setNotifOpen(false); setView("doctors"); setFocusDoctorId(d.id); }}
+                        style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", background: AMBER_BG, border: "none", borderBottom: `1px solid ${LINE}`, cursor: "pointer", textAlign: "left" }}>
+                        <Avatar name={d.name} size={28} />
+                        <div style={{ minWidth: 0 }}>
+                          <p style={{ margin: 0, fontSize: 12.5, fontWeight: 600, color: INK, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{d.name}</p>
+                          <p style={{ margin: 0, fontSize: 11, color: AMBER, fontWeight: 600 }}>New doctor, verification pending</p>
+                        </div>
+                      </button>
+                    ))}
+                    {(appointments ?? []).filter((a) => a.status === "Pending").length === 0 && pendingDoctors.length === 0 && (
                       <p style={{ padding: "16px 14px", fontSize: 12.5, color: SLATE, margin: 0 }}>Nothing pending — all caught up.</p>
                     )}
                     {(appointments ?? []).filter((a) => a.status === "Pending").slice(0, 6).map((a) => (
@@ -802,15 +848,16 @@ const AdminCRM = () => {
             {/* Top-right avatar dropdown */}
             <div ref={avatarMenuRef} style={{ position: "relative" }}>
               <button onClick={() => setAvatarMenuOpen((v) => !v)} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, display: "flex" }}>
-                <div style={{ width: 36, height: 36, borderRadius: "50%", background: COLORS.navy, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: FONT_HEADING, fontWeight: 700, fontSize: 13 }}>
-                  {(adminEmail || "AD").slice(0, 2).toUpperCase()}
-                </div>
+                <AdminAvatar src={adminAvatar} email={adminEmail} size={36} />
               </button>
               {avatarMenuOpen && (
-                <div style={{ position: "absolute", top: 44, right: 0, width: 220, background: "#fff", border: `1px solid ${LINE}`, borderRadius: 12, boxShadow: "0 12px 32px rgba(15,23,42,0.16)", overflow: "hidden", zIndex: 30 }}>
-                  <div style={{ padding: "12px 14px", borderBottom: `1px solid ${LINE}` }}>
-                    <p style={{ margin: 0, fontSize: 12.5, fontWeight: 700, color: INK, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{adminEmail || "Admin"}</p>
-                    <p style={{ margin: 0, fontSize: 11, color: SLATE }}>Administrator</p>
+                <div style={{ position: "absolute", top: 44, right: 0, width: 250, background: "#fff", border: `1px solid ${LINE}`, borderRadius: 12, boxShadow: "0 12px 32px rgba(15,23,42,0.16)", overflow: "hidden", zIndex: 30 }}>
+                  <div style={{ padding: "12px 14px", borderBottom: `1px solid ${LINE}`, display: "flex", alignItems: "center", gap: 10 }}>
+                    <AdminAvatar src={adminAvatar} email={adminEmail} size={38} />
+                    <div style={{ minWidth: 0 }}>
+                      <p style={{ margin: 0, fontSize: 12.5, fontWeight: 700, color: INK, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{adminEmail || "Admin"}</p>
+                      <p style={{ margin: 0, fontSize: 11, color: SLATE }}>Administrator</p>
+                    </div>
                   </div>
                   <button onClick={handleLogout} style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "10px 14px", background: "none", border: "none", cursor: "pointer", color: ROSE, fontSize: 13, fontWeight: 600 }}>
                     <LogOut size={14} /> Log out
@@ -1059,58 +1106,26 @@ const AdminCRM = () => {
                     <div key={d.name}>
                       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
                         <span style={{ fontSize: 13, fontWeight: 600, color: INK }}>{d.name}</span>
-                      <span style={{ fontSize: 12, color: SLATE }}>{d.completed} completed / {d.total} total</span>
+                        <span style={{ fontSize: 12, color: SLATE }}>{d.completed} completed / {d.total} total</span>
+                      </div>
+                      <div style={{ height: 8, borderRadius: 999, background: CANVAS, overflow: "hidden" }}>
+                        <div style={{ height: "100%", width: `${(d.total / maxDoctorBookings) * 100}%`, background: `linear-gradient(90deg, ${COLORS.navy}, ${COLORS.teal})`, borderRadius: 999 }} />
+                      </div>
                     </div>
-                    <div style={{ height: 8, borderRadius: 999, background: CANVAS, overflow: "hidden" }}>
-                      <div style={{ height: "100%", width: `${(d.total / maxDoctorBookings) * 100}%`, background: `linear-gradient(90deg, ${COLORS.navy}, ${COLORS.teal})`, borderRadius: 999 }} />
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
           </div>
         )}
 
         {view === "doctors" && (
-          <div style={{ padding: 24, flex: 1 }}>
-            <div style={{ background: COLORS.surface, border: `1px solid ${LINE}`, borderRadius: 14, padding: 18, marginBottom: 18 }}>
-              <p style={{ margin: "0 0 12px", fontSize: 13, fontWeight: 700, color: INK }}>Add a doctor</p>
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                <input placeholder="Doctor name" value={newDoctorName} onChange={(e) => setNewDoctorName(e.target.value)} style={{ flex: "1 1 160px", padding: "9px 12px", borderRadius: 8, border: `1px solid ${LINE}`, fontSize: 13.5 }} />
-                <input placeholder="Mobile" value={newDoctorMobile} onChange={(e) => setNewDoctorMobile(e.target.value)} style={{ flex: "1 1 130px", padding: "9px 12px", borderRadius: 8, border: `1px solid ${LINE}`, fontSize: 13.5 }} />
-                <input placeholder="Specialization" value={newDoctorSpecialization} onChange={(e) => setNewDoctorSpecialization(e.target.value)} style={{ flex: "1 1 160px", padding: "9px 12px", borderRadius: 8, border: `1px solid ${LINE}`, fontSize: 13.5 }} />
-                <button onClick={() => { if (!newDoctorName.trim()) return; addDoctorMutation.mutate({ name: newDoctorName.trim(), mobile: newDoctorMobile.trim(), specialization: newDoctorSpecialization.trim() }); }}
-                  style={{ display: "flex", alignItems: "center", gap: 6, padding: "9px 16px", borderRadius: 8, border: "none", background: COLORS.navy, color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
-                  <Plus size={15} /> Add
-                </button>
-              </div>
-            </div>
-            <div style={{ background: COLORS.surface, border: `1px solid ${LINE}`, borderRadius: 14, overflow: "hidden" }}>
-              {(!doctors || doctors.length === 0) && (
-                <div style={{ textAlign: "center", padding: "40px 20px" }}>
-                  <Stethoscope size={28} style={{ margin: "0 auto 10px", opacity: 0.4, color: "#A6AEBB" }} />
-                  <p style={{ fontSize: 13.5, color: SLATE }}>No doctors added yet.</p>
-                </div>
-              )}
-              {doctors?.map((d: any, idx: number) => (
-                <div key={d.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 18px", borderBottom: idx < doctors.length - 1 ? `1px solid ${LINE}` : "none" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <div style={{ width: 36, height: 36, borderRadius: 9, background: TEAL_BG, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      <Stethoscope size={17} color={COLORS.teal} />
-                    </div>
-                    <div>
-                      <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: INK }}>{d.name}</p>
-                      <p style={{ margin: "1px 0 0", fontSize: 12.5, color: SLATE }}>{d.specialization || "—"} {d.mobile ? `· ${d.mobile}` : ""}</p>
-                    </div>
-                  </div>
-                  <button onClick={() => { if (confirm(`Delete Dr. ${d.name}?`)) deleteDoctorMutation.mutate(d.id); }} style={{ background: "none", border: "none", cursor: "pointer", color: ROSE, padding: 6 }}>
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
+          <DoctorsAdminPanel
+            doctors={doctors ?? []}
+            focusId={focusDoctorId}
+            onFocusHandled={() => setFocusDoctorId(null)}
+            showToast={showToast}
+          />
         )}
       </div>
 
@@ -1269,10 +1284,22 @@ const AdminCRM = () => {
                 </div>
                 <div>
                   <p style={sectionLabelSt}>Assign doctor</p>
-                  <select value={selected.assigned_doctor} onChange={(e) => updateMutation.mutate({ id: selected.id, updates: { assigned_doctor: e.target.value } })}
+                  <select
+                    value={selected.assigned_doctor}
+                    onChange={(e) => {
+                      const name = e.target.value;
+                      const doc = approvedDoctors.find((d: any) => d.name === name);
+                      const updates: Record<string, any> = { assigned_doctor: name, doctor_id: doc ? doc.id : null };
+                      if (doc && selected.status === "Pending") updates.status = "Assigned";
+                      if (!doc && selected.status === "Assigned") updates.status = "Pending";
+                      updateMutation.mutate({ id: selected.id, updates });
+                    }}
                     style={{ width: "100%", padding: "9px 10px", borderRadius: 8, border: `1px solid ${LINE}`, fontSize: 13.5, background: "#fff" }}>
                     <option value="Not Assigned">Not assigned</option>
-                    {doctors?.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
+                    {selected.assigned_doctor !== "Not Assigned" && !approvedDoctors.some((d: any) => d.name === selected.assigned_doctor) && (
+                      <option value={selected.assigned_doctor}>{selected.assigned_doctor}</option>
+                    )}
+                    {approvedDoctors.map((d: any) => <option key={d.id} value={d.name}>{d.name}</option>)}
                   </select>
                 </div>
               </div>
@@ -1281,18 +1308,18 @@ const AdminCRM = () => {
                 <p style={sectionLabelSt}>Documents</p>
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   {existingPrescription?.pdf_url ? (
-                    <a href={existingPrescription.pdf_url} target="_blank" rel="noopener noreferrer" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "11px", borderRadius: 9, border: `1.5px solid ${COLORS.teal}`, background: TEAL_BG, color: "#0F766E", fontSize: 13.5, fontWeight: 700, textDecoration: "none", boxSizing: "border-box" }}>
-                      <Eye size={16} /> View prescription
-                    </a>
+                    <button type="button" onClick={() => viewDoc("prescription")} disabled={openingDoc === "prescription"} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "11px", borderRadius: 9, border: `1.5px solid ${COLORS.teal}`, background: TEAL_BG, color: "#0F766E", fontSize: 13.5, fontWeight: 700, cursor: "pointer", boxSizing: "border-box", opacity: openingDoc === "prescription" ? 0.7 : 1 }}>
+                      <Eye size={16} /> {openingDoc === "prescription" ? "Opening…" : "View prescription"}
+                    </button>
                   ) : (
                     <button onClick={() => openPrescriptionForm(selected)} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "11px", borderRadius: 9, border: `1.5px solid ${LINE}`, background: "#fff", color: INK, fontSize: 13.5, fontWeight: 700, cursor: "pointer" }}>
                       <FileText size={16} color={COLORS.teal} /> Generate prescription
                     </button>
                   )}
                   {existingInvoice?.pdf_url ? (
-                    <a href={existingInvoice.pdf_url} target="_blank" rel="noopener noreferrer" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "11px", borderRadius: 9, border: `1.5px solid ${COLORS.navy}`, background: BLUE_BG, color: COLORS.navy, fontSize: 13.5, fontWeight: 700, textDecoration: "none", boxSizing: "border-box" }}>
-                      <Eye size={16} /> View invoice
-                    </a>
+                    <button type="button" onClick={() => viewDoc("invoice")} disabled={openingDoc === "invoice"} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "11px", borderRadius: 9, border: `1.5px solid ${COLORS.navy}`, background: BLUE_BG, color: COLORS.navy, fontSize: 13.5, fontWeight: 700, cursor: "pointer", boxSizing: "border-box", opacity: openingDoc === "invoice" ? 0.7 : 1 }}>
+                      <Eye size={16} /> {openingDoc === "invoice" ? "Opening…" : "View invoice"}
+                    </button>
                   ) : (
                     <button onClick={() => openInvoiceForm(selected)} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "11px", borderRadius: 9, border: `1.5px solid ${LINE}`, background: "#fff", color: INK, fontSize: 13.5, fontWeight: 700, cursor: "pointer" }}>
                       <Receipt size={16} color={COLORS.navy} /> Generate invoice

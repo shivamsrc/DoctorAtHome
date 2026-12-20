@@ -1,7 +1,8 @@
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import { useDoctor, type DoctorRow } from "@/hooks/useDoctor";
+import { useDoctor } from "@/hooks/useDoctor";
 import DoctorShell, { primaryBtn, primaryStyle } from "@/components/doctor/DoctorShell";
+import DoctorHome from "./DoctorHome";
 
 const Heading = ({ children }: { children: React.ReactNode }) => (
   <h1
@@ -12,34 +13,13 @@ const Heading = ({ children }: { children: React.ReactNode }) => (
   </h1>
 );
 
-// Step 4 will replace this with profile + Present/Past appointments + stats
-function ApprovedHome({ doctor }: { doctor: DoctorRow }) {
-  return (
-    <div className="flex items-center gap-4">
-      {doctor.image ? (
-        <img src={doctor.image} alt="" className="h-16 w-16 rounded-full object-cover" />
-      ) : (
-        <div className="h-16 w-16 rounded-full bg-slate-100" />
-      )}
-      <div>
-        <Heading>{doctor.name}</Heading>
-        <p className="text-sm text-slate-500">
-          {doctor.specialization}
-          {doctor.qualification ? ` · ${doctor.qualification}` : ""}
-        </p>
-        <p className="mt-3 text-sm text-slate-500">You're verified. Your appointments will appear here.</p>
-      </div>
-    </div>
-  );
-}
-
 export default function DoctorDashboard() {
   const navigate = useNavigate();
   const { loading, session, doctor } = useDoctor();
 
   const logout = async () => {
     await supabase.auth.signOut();
-    navigate("/doctor/login");
+    navigate("/login");
   };
 
   if (loading) {
@@ -49,11 +29,14 @@ export default function DoctorDashboard() {
       </DoctorShell>
     );
   }
-  if (!session) return <Navigate to="/doctor/login" replace />;
+  if (!session) return <Navigate to="/login" replace />;
   if (!doctor) return <Navigate to="/doctor/setup" replace />;
 
+  // Verified doctors get the full dashboard
+  if (doctor.status === "approved") return <DoctorHome doctor={doctor} onLogout={logout} />;
+
   return (
-    <DoctorShell onLogout={logout} wide={doctor.status === "approved"}>
+    <DoctorShell onLogout={logout}>
       {doctor.status === "pending" && (
         <>
           <Heading>Verification in progress</Heading>
@@ -71,7 +54,7 @@ export default function DoctorDashboard() {
             <p className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-[14px] text-red-700">{doctor.rejection_reason}</p>
           )}
           <p className="mt-3 text-[14.5px] leading-relaxed text-slate-500">
-            Fix the details or documents above and send them again for review.
+            Fix the details or documents and send them again for review.
           </p>
           <Link to="/doctor/setup" className={`${primaryBtn} mt-6`} style={primaryStyle}>
             Update and resubmit
@@ -87,8 +70,6 @@ export default function DoctorDashboard() {
           </p>
         </>
       )}
-
-      {doctor.status === "approved" && <ApprovedHome doctor={doctor} />}
     </DoctorShell>
   );
 }

@@ -1,16 +1,23 @@
+
 import { useState, useEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Star, Clock, BadgeCheck, AlertCircle, ArrowLeft, ArrowRight } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  AlertCircle,
+  Clock,
+  Star,
+  BadgeCheck,
+} from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import logo from "../assets/doctor-home-logo.png";
+import logo from "../assets/doctor-home-logo-cropped.png";
 import heroPhoto from "@/assets/gallery3.png";
 
-const SUPABASE_FUNCTIONS_URL = "https://aukzwkiowsfkvhehyfpu.supabase.co/functions/v1";
+const SUPABASE_FUNCTIONS_URL =
+  "https://aukzwkiowsfkvhehyfpu.supabase.co/functions/v1";
+
 const SESSION_KEY = "dah_patient_session_token";
 const RESEND_SECONDS = 30;
-
-// TODO: flip this to true once WhatsApp OTP delivery is wired up and tested.
-// While false, the mobile+OTP form is skipped entirely and only Google Sign-In is shown.
 const OTP_LOGIN_ENABLED = false;
 
 const FONT_ID = "dah-auth-font";
@@ -18,22 +25,44 @@ const HEADING = "'Poppins', system-ui, sans-serif";
 const BODY = "'Inter', system-ui, sans-serif";
 
 type OtpPhase = "enter_mobile" | "enter_otp";
+type EmailMode = "signin" | "forgot";
+
+const postLoginPath = async (userId: string): Promise<string> => {
+  try {
+    const { data } = await (supabase as any)
+      .from("doctors")
+      .select("id")
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    return data ? "/doctor/dashboard" : "/my-appointments";
+  } catch {
+    return "/my-appointments";
+  }
+};
 
 const Spinner = ({ dark = false }: { dark?: boolean }) => (
   <span
     className={`inline-block h-4 w-4 rounded-full border-2 animate-spin ${
-      dark ? "border-slate-300 border-t-slate-600" : "border-white/40 border-t-white"
+      dark
+        ? "border-slate-300 border-t-slate-600"
+        : "border-white/40 border-t-white"
     }`}
     aria-hidden
   />
 );
 
 const GoogleIcon = () => (
-  <svg className="h-[18px] w-[18px]" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" aria-hidden>
-    <path fill="#FFC107" d="M43.611,20.083H42V20H24v8h11.303c-1.649,4.657-6.08,8-11.303,8c-6.627,0-12-5.373-12-12 c0-6.627,5.373-12,12-12c3.059,0,5.842,1.154,7.961,3.039l5.657-5.657C34.046,6.053,29.268,4,24,4C12.955,4,4,12.955,4,24 c0,11.045,8.955,20,20,20c11.045,0,20-8.955,20-20C44,22.659,43.862,21.35,43.611,20.083z"/>
-    <path fill="#FF3D00" d="M6.306,14.691l6.571,4.819C14.655,15.108,18.961,12,24,12c3.059,0,5.842,1.154,7.961,3.039 l5.657-5.657C34.046,6.053,29.268,4,24,4C16.318,4,9.656,8.337,6.306,14.691z"/>
-    <path fill="#4CAF50" d="M24,44c5.166,0,9.86-1.977,13.409-5.192l-6.19-5.238C29.211,35.091,26.715,36,24,36 c-5.202,0-9.619-3.317-11.283-7.946l-6.522,5.025C9.505,39.556,16.227,44,24,44z"/>
-    <path fill="#1976D2" d="M43.611,20.083H42V20H24v8h11.303c-0.792,2.237-2.231,4.166-4.087,5.571l0.003-0.002l6.19,5.238 C36.971,39.205,44,34,44,24C44,22.659,43.862,21.35,43.611,20.083z"/>
+  <svg
+    className="h-[18px] w-[18px]"
+    viewBox="0 0 48 48"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden
+  >
+    <path fill="#FFC107" d="M43.611,20.083H42V20H24v8h11.303c-1.649,4.657-6.08,8-11.303,8c-6.627,0-12-5.373-12-12c0-6.627,5.373-12,12-12c3.059,0,5.842,1.154,7.961,3.039l5.657-5.657C34.046,6.053,29.268,4,24,4C12.955,4,4,12.955,4,24c0,11.045,8.955,20,20,20c11.045,0,20-8.955,20-20C44,22.659,43.862,21.35,43.611,20.083z"/>
+    <path fill="#FF3D00" d="M6.306,14.691l6.571,4.819C14.655,15.108,18.961,12,24,12c3.059,0,5.842,1.154,7.961,3.039l5.657-5.657C34.046,6.053,29.268,4,24,4C16.318,4,9.656,8.337,6.306,14.691z"/>
+    <path fill="#4CAF50" d="M24,44c5.166,0,9.86-1.977,13.409-5.192l-6.19-5.238C29.211,35.091,26.715,36,24,36c-5.202,0-9.619-3.317-11.283-7.946l-6.522,5.025C9.505,39.556,16.227,44,24,44z"/>
+    <path fill="#1976D2" d="M43.611,20.083H42V20H24v8h11.303c-.792,2.237-2.231,4.166-4.087,5.571l6.19,5.238C36.971,39.205,44,34,44,24C44,22.659,43.862,21.35,43.611,20.083z"/>
   </svg>
 );
 
@@ -42,7 +71,7 @@ export default function Login() {
 
   const [phase, setPhase] = useState<OtpPhase>("enter_mobile");
   const [mobile, setMobile] = useState("");
-  const [otpDigits, setOtpDigits] = useState<string[]>(["", "", "", "", "", ""]);
+  const [otpDigits, setOtpDigits] = useState(["", "", "", "", "", ""]);
   const [otpLoading, setOtpLoading] = useState(false);
   const [otpError, setOtpError] = useState<string | null>(null);
   const [resendIn, setResendIn] = useState(0);
@@ -51,58 +80,110 @@ export default function Login() {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
 
-  // Fonts (shared id so they load once)
+  const [emailMode, setEmailMode] = useState<EmailMode>("signin");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [emailLoading, setEmailLoading] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [emailInfo, setEmailInfo] = useState<string | null>(null);
+
   useEffect(() => {
     if (document.getElementById(FONT_ID)) return;
+
     const link = document.createElement("link");
     link.id = FONT_ID;
     link.rel = "stylesheet";
     link.href =
       "https://fonts.googleapis.com/css2?family=Poppins:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap";
+
     document.head.appendChild(link);
   }, []);
 
-  // Already signed in → go straight to appointments
   useEffect(() => {
     const checkSession = async () => {
       const { data } = await supabase.auth.getSession();
-      if (data.session || localStorage.getItem(SESSION_KEY)) {
-        navigate("/my-appointments");
+
+      if (data.session) {
+        navigate(await postLoginPath(data.session.user.id), {
+          replace: true,
+        });
+      } else if (localStorage.getItem(SESSION_KEY)) {
+        navigate("/my-appointments", { replace: true });
       }
     };
+
     checkSession();
   }, [navigate]);
 
-  // Resend countdown (OTP flow — inactive while OTP_LOGIN_ENABLED is false)
   useEffect(() => {
     if (resendIn <= 0) return;
-    const t = setTimeout(() => setResendIn((s) => s - 1), 1000);
-    return () => clearTimeout(t);
+
+    const timer = setTimeout(() => setResendIn((s) => s - 1), 1000);
+    return () => clearTimeout(timer);
   }, [resendIn]);
 
   const handleGoogleSignIn = async () => {
     setGoogleError(null);
     setGoogleLoading(true);
+
     try {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
-        options: { redirectTo: `${window.location.origin}/my-appointments` },
+        options: {
+          redirectTo: `${window.location.origin}/login`,
+        },
       });
+
       if (error) throw error;
-      // On success the browser redirects to Google, so we stay in the loading state here.
     } catch (err: any) {
-      setGoogleError(err.message || "Could not start Google sign-in. Please try again.");
+      setGoogleError(
+        err.message || "Could not start Google sign-in. Please try again."
+      );
       setGoogleLoading(false);
     }
   };
 
-  // ── OTP flow — kept intact for when WhatsApp OTP delivery is ready. Not rendered while OTP_LOGIN_ENABLED is false. ──
+  const handleEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setEmailError(null);
+    setEmailInfo(null);
+    setEmailLoading(true);
+
+    try {
+      if (emailMode === "signin") {
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
+
+        if (error) throw error;
+
+        navigate(await postLoginPath(data.user.id), {
+          replace: true,
+        });
+      } else {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: `${window.location.origin}/doctor/join`,
+        });
+
+        if (error) throw error;
+
+        setEmailInfo("Reset link sent. Check your email.");
+      }
+    } catch (err: any) {
+      setEmailError(err.message || "Something went wrong. Please try again.");
+    } finally {
+      setEmailLoading(false);
+    }
+  };
+
   const requestOtp = async (digits: string) => {
     const res = await fetch(`${SUPABASE_FUNCTIONS_URL}/send-otp`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ mobile: digits }),
     });
+
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Failed to send OTP");
   };
@@ -110,18 +191,21 @@ export default function Login() {
   const handleSendOtp = async () => {
     setOtpError(null);
     const digits = mobile.replace(/\D/g, "");
+
     if (digits.length !== 10) {
       setOtpError("Enter a valid 10-digit mobile number");
       return;
     }
+
     setOtpLoading(true);
+
     try {
       await requestOtp(digits);
       setPhase("enter_otp");
       setResendIn(RESEND_SECONDS);
       setTimeout(() => otpRefs.current[0]?.focus(), 50);
     } catch (err: any) {
-      setOtpError(err.message || "Something went wrong. Please try again.");
+      setOtpError(err.message || "Something went wrong.");
     } finally {
       setOtpLoading(false);
     }
@@ -129,15 +213,17 @@ export default function Login() {
 
   const handleResend = async () => {
     if (resendIn > 0 || otpLoading) return;
+
     setOtpError(null);
     setOtpLoading(true);
+
     try {
       await requestOtp(mobile.replace(/\D/g, ""));
       setOtpDigits(["", "", "", "", "", ""]);
       setResendIn(RESEND_SECONDS);
       setTimeout(() => otpRefs.current[0]?.focus(), 50);
     } catch (err: any) {
-      setOtpError(err.message || "Could not resend the code. Please try again.");
+      setOtpError(err.message || "Could not resend the code.");
     } finally {
       setOtpLoading(false);
     }
@@ -148,18 +234,24 @@ export default function Login() {
     const next = [...otpDigits];
     next[index] = digit;
     setOtpDigits(next);
+
     if (digit && index < 5) otpRefs.current[index + 1]?.focus();
   };
 
-  const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleOtpKeyDown = (
+    index: number,
+    e: React.KeyboardEvent<HTMLInputElement>
+  ) => {
     if (e.key === "Backspace" && !otpDigits[index] && index > 0) {
       otpRefs.current[index - 1]?.focus();
     }
+
     if (e.key === "Enter") handleVerifyOtp();
   };
 
   const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+
     if (pasted.length === 6) {
       e.preventDefault();
       setOtpDigits(pasted.split(""));
@@ -170,24 +262,31 @@ export default function Login() {
   const handleVerifyOtp = async () => {
     setOtpError(null);
     const otp = otpDigits.join("");
+
     if (otp.length !== 6) {
       setOtpError("Enter the 6-digit code");
       return;
     }
+
     setOtpLoading(true);
+
     try {
-      const digits = mobile.replace(/\D/g, "");
       const res = await fetch(`${SUPABASE_FUNCTIONS_URL}/verify-otp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mobile: digits, otp }),
+        body: JSON.stringify({
+          mobile: mobile.replace(/\D/g, ""),
+          otp,
+        }),
       });
+
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Invalid code");
+
       localStorage.setItem(SESSION_KEY, data.token);
       navigate("/my-appointments");
     } catch (err: any) {
-      setOtpError(err.message || "Something went wrong. Please try again.");
+      setOtpError(err.message || "Something went wrong.");
     } finally {
       setOtpLoading(false);
     }
@@ -199,249 +298,397 @@ export default function Login() {
     setOtpError(null);
     setResendIn(0);
   };
-  // ── End OTP flow ──
 
-  const primaryBtn =
-    "w-full h-12 rounded-xl text-[15px] font-bold text-white inline-flex items-center justify-center gap-2 transition-all duration-200 hover:brightness-105 active:scale-[0.99] disabled:opacity-70 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#14B8A6]/30";
-  const primaryStyle = {
-    background: "linear-gradient(135deg, #0EA5E9 0%, #14B8A6 100%)",
-    boxShadow: "0 10px 24px rgba(14,165,233,0.30)",
-  };
+  const inputClass =
+    "h-[50px] w-full rounded-lg border border-slate-200 bg-white px-4 text-[14px] text-[#142C4D] outline-none transition placeholder:text-slate-400 focus:border-[#168EAB] focus:ring-2 focus:ring-[#168EAB]/10";
+
+  const primaryButton =
+    "flex h-[50px] w-full items-center justify-center gap-2 rounded-lg bg-[#123A64] px-4 text-[14px] font-semibold text-white transition hover:bg-[#0D2E52] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60";
 
   return (
-    <div
-      className="min-h-screen flex items-center justify-center px-4 py-8 sm:py-12"
-      style={{
-        fontFamily: BODY,
-        background:
-          "radial-gradient(1100px 560px at 8% -8%, rgba(20,184,166,0.16), transparent 60%), radial-gradient(900px 520px at 100% 108%, rgba(14,165,233,0.14), transparent 60%), #F3F7FB",
-      }}
+    <main
+      className="min-h-[100svh] w-full bg-white lg:h-[100svh] lg:min-h-0 lg:overflow-hidden"
+      style={{ fontFamily: BODY }}
     >
-      <div className="w-full max-w-[1040px] grid grid-cols-1 lg:grid-cols-[1.05fr_1fr] rounded-[28px] overflow-hidden bg-white shadow-[0_30px_80px_rgba(10,37,88,0.18)]">
+      <div className="grid min-h-[100svh] w-full lg:h-full lg:min-h-0 lg:grid-cols-2">
 
-        {/* ── Brand / photo panel ── */}
-        <div className="relative min-h-[210px] lg:min-h-[680px] flex flex-col justify-between p-5 lg:p-9 text-white">
+        {/* LEFT PANEL - DESKTOP */}
+        <section className="relative hidden h-full overflow-hidden bg-[#102D50] lg:block">
           <img
             src={heroPhoto}
-            alt="Doctor examining a patient at home"
-            className="absolute inset-0 w-full h-full object-cover object-[50%_30%]"
-            style={{ filter: "contrast(1.06) saturate(1.08) brightness(1.02)" }}
-          />
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                "linear-gradient(180deg, rgba(10,37,88,0.45) 0%, rgba(10,37,88,0.10) 38%, rgba(7,27,69,0.94) 100%)",
-            }}
+            alt="Doctor providing home healthcare"
+            className="absolute inset-0 h-full w-full object-cover object-center"
           />
 
-          <div className="relative z-10">
-            <div className="inline-flex items-center gap-2.5 rounded-2xl bg-white/95 pl-2 pr-4 py-1.5 shadow-lg">
-              <img src={logo} alt="" className="h-9 w-9 object-contain" />
-              <span className="font-extrabold text-[#0A2558] text-[15px] tracking-tight" style={{ fontFamily: HEADING }}>
-                DoctorAtHome
-              </span>
-            </div>
-          </div>
+          <div className="absolute inset-0 bg-gradient-to-b from-[#071E3B]/35 via-[#071E3B]/15 to-[#071E3B]/90" />
 
-          <div className="relative z-10">
-            <h1
-              className="text-2xl lg:text-[2.1rem] font-extrabold leading-[1.15] tracking-tight"
-              style={{ fontFamily: HEADING }}
+          <div className="relative z-10 flex h-full flex-col justify-between p-10 xl:p-14">
+            <Link
+              to="/"
+              className="inline-flex w-fit items-center rounded-lg bg-white px-4 py-2.5"
             >
-              Healthcare that<br />comes home.
-            </h1>
-            <p className="hidden lg:block mt-4 text-[15px] leading-relaxed text-white/75 max-w-[360px]">
-              Sign in to book a home visit, order a lab test, or check on an appointment that's already on the way.
-            </p>
-            <ul className="hidden lg:flex flex-wrap gap-2 mt-7">
-              {[
-                { icon: Star, label: "4.9 Google rating", fill: true },
-                { icon: Clock, label: "24×7 emergency support" },
-                { icon: BadgeCheck, label: "Certified doctors" },
-              ].map((c) => (
-                <li
-                  key={c.label}
-                  className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold bg-white/12 border border-white/20 backdrop-blur-sm"
-                >
-                  <c.icon className={`h-3.5 w-3.5 ${c.fill ? "text-yellow-400 fill-yellow-400" : "text-[#5eead4]"}`} />
-                  {c.label}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
+              <img
+                src={logo}
+                alt="DoctorAtHome"
+                className="h-11 w-auto max-w-[200px] object-contain"
+              />
+            </Link>
 
-        {/* ── Form panel ── */}
-        <div className="flex flex-col p-6 sm:p-10 lg:p-12">
-          <Link
-            to="/"
-            className="inline-flex w-fit items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-[#0A2558] transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14B8A6]/60"
-          >
-            <ArrowLeft className="h-4 w-4" /> Back to website
-          </Link>
-
-          <div className="flex-1 flex items-center">
-            <div className="w-full max-w-[380px] mx-auto py-8">
-              <h2
-                className="text-[1.7rem] font-extrabold text-[#0A2558] tracking-tight"
-                style={{ fontFamily: HEADING }}
-              >
-                {!OTP_LOGIN_ENABLED
-                  ? "Welcome back"
-                  : phase === "enter_mobile" ? "Welcome back" : "Enter your code"}
-              </h2>
-              <p className="mt-2 text-[14.5px] text-slate-500 leading-relaxed">
-                {!OTP_LOGIN_ENABLED ? (
-                  "Sign in to book a home visit, order a lab test, or check your appointments."
-                ) : phase === "enter_mobile" ? (
-                  "Sign in with your mobile number. We'll text you a one-time code."
-                ) : (
-                  <>
-                    We sent a 6-digit code to <span className="font-semibold text-slate-700">+91 {mobile}</span>.{" "}
-                    <button
-                      type="button"
-                      onClick={changeNumber}
-                      className="font-semibold text-[#0d9488] hover:underline underline-offset-2"
-                    >
-                      Change
-                    </button>
-                  </>
-                )}
+            <div className="max-w-[520px] pb-5">
+              <p className="mb-5 text-xs font-semibold uppercase tracking-[0.22em] text-white/80">
+                Healthcare at your doorstep
               </p>
 
-              {/* ── Google Sign-In ── */}
-              <div className="mt-8">
+              <h1
+                className="text-4xl font-bold leading-[1.2] tracking-tight text-white xl:text-5xl"
+                style={{ fontFamily: HEADING }}
+              >
+                Better care.
+                <br />
+                Right at home.
+              </h1>
+
+              <p className="mt-5 max-w-[410px] text-[15px] leading-7 text-white/80">
+                Access trusted healthcare services and manage your care journey
+                from the comfort of your home.
+              </p>
+
+              <div className="mt-8 flex flex-wrap items-center gap-5 text-sm text-white/90">
+                <span className="inline-flex items-center gap-2">
+                  <Star className="h-4 w-4 fill-amber-300 text-amber-300" />
+                  4.9 Google rating
+                </span>
+
+                <span className="inline-flex items-center gap-2">
+                  <Clock className="h-4 w-4" />
+                  24×7 support
+                </span>
+
+                <span className="inline-flex items-center gap-2">
+                  <BadgeCheck className="h-4 w-4" />
+                  Verified professionals
+                </span>
+              </div>
+            </div>
+
+            <p className="text-xs text-white/60">
+              © {new Date().getFullYear()} DoctorAtHome. All rights reserved.
+            </p>
+          </div>
+        </section>
+
+        {/* RIGHT PANEL - LOGIN */}
+        <section className="flex min-h-[100svh] items-center justify-center px-5 py-6 sm:px-10 lg:h-full lg:min-h-0 lg:px-12 lg:py-8 xl:px-20">
+          <div className="w-full max-w-[390px]">
+
+            {/* MOBILE LOGO */}
+            <div className="mb-9 lg:hidden">
+              <Link to="/" aria-label="DoctorAtHome home">
+                <img
+                  src={logo}
+                  alt="DoctorAtHome"
+                  className="h-12 w-auto max-w-[190px] object-contain object-left"
+                />
+              </Link>
+            </div>
+
+            <Link
+              to="/"
+              className="mb-10 inline-flex items-center gap-2 text-[13px] font-medium text-slate-500 transition hover:text-[#123A64] lg:mb-12"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Back to website
+            </Link>
+
+            <div className="mb-7">
+              <h2
+                className="text-[32px] font-bold tracking-[-0.04em] text-[#142F52] sm:text-[36px]"
+                style={{ fontFamily: HEADING }}
+              >
+                {emailMode === "forgot"
+                  ? "Reset password"
+                  : OTP_LOGIN_ENABLED && phase === "enter_otp"
+                    ? "Verify your number"
+                    : "Welcome back"}
+              </h2>
+
+              <p className="mt-3 text-[14px] leading-6 text-slate-500">
+                {emailMode === "forgot"
+                  ? "Enter your email address to receive a password reset link."
+                  : OTP_LOGIN_ENABLED && phase === "enter_otp"
+                    ? <>Enter the code sent to <strong>+91 {mobile}</strong>. <button type="button" onClick={changeNumber} className="font-semibold text-[#123A64] underline">Change</button></>
+                    : "Sign in to manage your appointments and access trusted healthcare services."}
+              </p>
+            </div>
+
+            {/* GOOGLE LOGIN */}
+            {emailMode === "signin" && (
+              <>
                 <button
                   type="button"
                   onClick={handleGoogleSignIn}
                   disabled={googleLoading}
-                  className="w-full h-12 rounded-xl text-[15px] font-bold text-slate-700 inline-flex items-center justify-center gap-3 border border-slate-200 bg-white transition-all duration-200 hover:bg-slate-50 hover:border-slate-300 active:scale-[0.99] disabled:opacity-70 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#14B8A6]/25"
+                  className="flex h-[50px] w-full items-center justify-center gap-3 rounded-lg border border-slate-200 bg-white text-[14px] font-semibold text-[#263B54] transition hover:bg-slate-50 disabled:opacity-60"
                 >
                   {googleLoading ? <Spinner dark /> : <GoogleIcon />}
-                  {googleLoading ? "Redirecting to Google…" : "Continue with Google"}
+                  Continue with Google
                 </button>
 
                 {googleError && (
-                  <p role="alert" className="mt-3 flex items-start gap-2 text-[13px] text-red-600">
-                    <AlertCircle className="h-4 w-4 mt-px flex-shrink-0" /> {googleError}
+                  <p className="mt-3 flex gap-2 text-sm text-red-600">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    {googleError}
                   </p>
                 )}
+
+                <div className="my-6 flex items-center gap-4">
+                  <span className="h-px flex-1 bg-slate-200" />
+                  <span className="text-[11px] font-medium text-slate-400">
+                    OR CONTINUE WITH EMAIL
+                  </span>
+                  <span className="h-px flex-1 bg-slate-200" />
+                </div>
+              </>
+            )}
+
+            {/* EMAIL FORM */}
+            <form onSubmit={handleEmailSubmit} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="login-email"
+                  className="mb-2 block text-[13px] font-semibold text-[#243B57]"
+                >
+                  Email address
+                </label>
+
+                <input
+                  id="login-email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className={inputClass}
+                />
               </div>
 
-              {/* ── OTP flow (mobile number + WhatsApp code) — temporarily hidden.
-                     Flip OTP_LOGIN_ENABLED to true above once WhatsApp OTP delivery is ready. ── */}
-              {OTP_LOGIN_ENABLED && (
-                <>
-                  <div className="flex items-center gap-3 my-6">
-                    <span className="h-px flex-1 bg-slate-200" />
-                    <span className="text-xs font-semibold text-slate-400">OR</span>
-                    <span className="h-px flex-1 bg-slate-200" />
-                  </div>
+              {emailMode === "signin" && (
+                <div>
+                  <label
+                    htmlFor="login-password"
+                    className="mb-2 block text-[13px] font-semibold text-[#243B57]"
+                  >
+                    Password
+                  </label>
 
-                  {phase === "enter_mobile" ? (
-                    <form
-                      onSubmit={(e) => { e.preventDefault(); handleSendOtp(); }}
-                      noValidate
-                    >
-                      <label htmlFor="mobile" className="block text-[13px] font-semibold text-slate-700 mb-2">
-                        Mobile number
-                      </label>
-                      <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50 transition focus-within:border-[#14B8A6] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#14B8A6]/15">
-                        <span className="h-[52px] px-4 flex items-center text-[15px] font-semibold text-slate-500 border-r border-slate-200">
-                          +91
-                        </span>
-                        <input
-                          id="mobile"
-                          type="tel"
-                          inputMode="numeric"
-                          autoComplete="tel-national"
-                          maxLength={10}
-                          value={mobile}
-                          onChange={(e) => setMobile(e.target.value.replace(/\D/g, ""))}
-                          placeholder="98XXXXXXXX"
-                          className="flex-1 min-w-0 h-[52px] px-4 bg-transparent text-[16px] font-medium text-slate-900 placeholder:text-slate-400 placeholder:font-normal outline-none"
-                        />
-                      </div>
-
-                      {otpError && (
-                        <p role="alert" className="mt-3 flex items-start gap-2 text-[13px] text-red-600">
-                          <AlertCircle className="h-4 w-4 mt-px flex-shrink-0" /> {otpError}
-                        </p>
-                      )}
-
-                      <button type="submit" disabled={otpLoading} className={`${primaryBtn} mt-6`} style={primaryStyle}>
-                        {otpLoading ? <><Spinner /> Sending code…</> : <>Send code <ArrowRight className="h-4 w-4" /></>}
-                      </button>
-                    </form>
-                  ) : (
-                    <div>
-                      <div className="flex gap-2" role="group" aria-label="6-digit verification code">
-                        {otpDigits.map((digit, i) => (
-                          <input
-                            key={i}
-                            ref={(el) => (otpRefs.current[i] = el)}
-                            type="text"
-                            inputMode="numeric"
-                            autoComplete={i === 0 ? "one-time-code" : "off"}
-                            maxLength={1}
-                            value={digit}
-                            aria-label={`Digit ${i + 1}`}
-                            onChange={(e) => handleOtpChange(i, e.target.value)}
-                            onKeyDown={(e) => handleOtpKeyDown(i, e)}
-                            onPaste={handleOtpPaste}
-                            className={`flex-1 min-w-0 h-14 text-center text-xl font-bold text-[#0A2558] rounded-xl border bg-slate-50 outline-none transition focus:bg-white focus:border-[#14B8A6] focus:ring-4 focus:ring-[#14B8A6]/15 ${
-                              digit ? "border-[#14B8A6]" : "border-slate-200"
-                            }`}
-                          />
-                        ))}
-                      </div>
-
-                      {otpError && (
-                        <p role="alert" className="mt-3 flex items-start gap-2 text-[13px] text-red-600">
-                          <AlertCircle className="h-4 w-4 mt-px flex-shrink-0" /> {otpError}
-                        </p>
-                      )}
-
-                      <button type="button" onClick={handleVerifyOtp} disabled={otpLoading} className={`${primaryBtn} mt-6`} style={primaryStyle}>
-                        {otpLoading ? <><Spinner /> Verifying…</> : <>Verify and continue <ArrowRight className="h-4 w-4" /></>}
-                      </button>
-
-                      <p className="mt-5 text-center text-[13.5px] text-slate-500">
-                        Didn't get the code?{" "}
-                        {resendIn > 0 ? (
-                          <span className="font-semibold text-slate-400">Resend in {resendIn}s</span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={handleResend}
-                            disabled={otpLoading}
-                            className="font-semibold text-[#0d9488] hover:underline underline-offset-2 disabled:opacity-60"
-                          >
-                            Resend code
-                          </button>
-                        )}
-                      </p>
-                    </div>
-                  )}
-                </>
+                  <input
+                    id="login-password"
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    className={inputClass}
+                  />
+                </div>
               )}
 
-              <p className="mt-10 text-center text-xs text-slate-400 leading-relaxed">
+              {emailError && (
+                <p className="flex gap-2 text-[13px] text-red-600">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  {emailError}
+                </p>
+              )}
+
+              {emailInfo && (
+                <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+                  {emailInfo}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={emailLoading}
+                className={primaryButton}
+              >
+                {emailLoading ? (
+                  <>
+                    <Spinner />
+                    Please wait...
+                  </>
+                ) : emailMode === "signin" ? (
+                  <>
+                    Sign in
+                    <ArrowRight className="h-4 w-4" />
+                  </>
+                ) : (
+                  "Send reset link"
+                )}
+              </button>
+            </form>
+
+            <div className="mt-4 text-right">
+              {emailMode === "signin" ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmailMode("forgot");
+                    setEmailError(null);
+                    setEmailInfo(null);
+                  }}
+                  className="text-[13px] font-semibold text-[#167F99] hover:underline"
+                >
+                  Forgot password?
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmailMode("signin");
+                    setEmailError(null);
+                    setEmailInfo(null);
+                  }}
+                  className="text-[13px] font-semibold text-[#167F99] hover:underline"
+                >
+                  Back to sign in
+                </button>
+              )}
+            </div>
+
+            {/* OTP */}
+            {OTP_LOGIN_ENABLED && (
+              <div className="mt-6">
+                <div className="mb-4 flex items-center gap-3">
+                  <span className="h-px flex-1 bg-slate-200" />
+                  <span className="text-xs text-slate-400">OR</span>
+                  <span className="h-px flex-1 bg-slate-200" />
+                </div>
+
+                {phase === "enter_mobile" ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleSendOtp();
+                    }}
+                  >
+                    <label
+                      htmlFor="mobile"
+                      className="mb-2 block text-[13px] font-semibold text-[#243B57]"
+                    >
+                      Mobile number
+                    </label>
+
+                    <div className="flex items-center rounded-lg border border-slate-200">
+                      <span className="border-r border-slate-200 px-4 text-sm text-slate-500">
+                        +91
+                      </span>
+                      <input
+                        id="mobile"
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
+                        value={mobile}
+                        onChange={(e) =>
+                          setMobile(e.target.value.replace(/\D/g, ""))
+                        }
+                        placeholder="98XXXXXXXX"
+                        className="h-[50px] min-w-0 flex-1 rounded-lg px-4 text-sm outline-none"
+                      />
+                    </div>
+
+                    {otpError && (
+                      <p className="mt-2 text-sm text-red-600">{otpError}</p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={otpLoading}
+                      className={`${primaryButton} mt-4`}
+                    >
+                      {otpLoading ? "Sending..." : "Send code"}
+                    </button>
+                  </form>
+                ) : (
+                  <div>
+                    <div className="flex gap-2">
+                      {otpDigits.map((digit, i) => (
+                        <input
+                          key={i}
+                          ref={(el) => {
+                            otpRefs.current[i] = el;
+                          }}
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={1}
+                          value={digit}
+                          onChange={(e) => handleOtpChange(i, e.target.value)}
+                          onKeyDown={(e) => handleOtpKeyDown(i, e)}
+                          onPaste={handleOtpPaste}
+                          className="h-12 min-w-0 flex-1 rounded-lg border border-slate-200 text-center text-lg font-bold outline-none focus:border-[#168EAB]"
+                        />
+                      ))}
+                    </div>
+
+                    {otpError && (
+                      <p className="mt-2 text-sm text-red-600">{otpError}</p>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleVerifyOtp}
+                      disabled={otpLoading}
+                      className={`${primaryButton} mt-4`}
+                    >
+                      {otpLoading ? "Verifying..." : "Verify and continue"}
+                    </button>
+
+                    <p className="mt-3 text-center text-xs text-slate-500">
+                      {resendIn > 0 ? (
+                        `Resend in ${resendIn}s`
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleResend}
+                          disabled={otpLoading}
+                          className="font-semibold text-[#167F99]"
+                        >
+                          Resend code
+                        </button>
+                      )}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* FOOTER */}
+            <div className="mt-7 border-t border-slate-100 pt-5">
+              <p className="text-center text-[13px] text-slate-500">
+                Are you a doctor?{" "}
+                <Link
+                  to="/doctor/join"
+                  className="font-semibold text-[#123A64] hover:underline"
+                >
+                  Join as a doctor
+                </Link>
+              </p>
+
+              <p className="mt-4 text-center text-[11px] leading-5 text-slate-400">
                 By continuing, you agree to our{" "}
-                <Link to="/terms-of-service" className="font-semibold text-slate-500 hover:text-[#0A2558] hover:underline underline-offset-2">
+                <Link to="/terms-of-service" className="font-semibold text-slate-500 hover:underline">
                   Terms of Service
                 </Link>{" "}
                 and{" "}
-                <Link to="/privacy-policy" className="font-semibold text-slate-500 hover:text-[#0A2558] hover:underline underline-offset-2">
+                <Link to="/privacy-policy" className="font-semibold text-slate-500 hover:underline">
                   Privacy Policy
-                </Link>
-                .
+                </Link>.
               </p>
             </div>
           </div>
-        </div>
+        </section>
       </div>
-    </div>
+    </main>
   );
 }

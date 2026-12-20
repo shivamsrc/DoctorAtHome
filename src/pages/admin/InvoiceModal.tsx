@@ -4,7 +4,8 @@ import { X, Trash2, Plus, Receipt } from "lucide-react";
 import {
   COLORS, FONT_HEADING, NAVY, TEAL,
   inputSt, labelSt, quickPickSt,
-  drawGradientRect, drawDocHeader, drawDocFooter, numberToWordsINR,
+  drawGradientRect, drawDocHeader, drawDocBanner, drawAllFooters,
+  numberToWordsINR, fmtDate, BANNER_Y, CONTENT_TOP,
   type Appointment,
 } from "./pdfShared";
 
@@ -72,7 +73,7 @@ export const emptyInvoiceForm = (a: Appointment): InvoiceForm => ({
   notes: "This invoice includes charges for nursing care, medicines and procedures performed at home. Please contact us for any queries.",
 });
 
-// Sample data used by the "Fill Sample Data" button in the modal
+// Sample data used by the "Fill Sample Data" button (sirf localhost / dev build mein dikhta hai)
 export const sampleInvoiceData = (prev: InvoiceForm): InvoiceForm => ({
   ...prev,
   ageSex: "80 Years / Female",
@@ -87,227 +88,253 @@ export const sampleInvoiceData = (prev: InvoiceForm): InvoiceForm => ({
   paymentStatus: "Paid",
 });
 
-// Builds the Tax Invoice / Bill PDF, matching the reference design and reusing the shared header/footer
-export const buildInvoicePdf = (form: InvoiceForm, logoDataUrl: string) => {
+const rs = (n: number) => `Rs. ${n.toLocaleString("en-IN", { maximumFractionDigits: 0 })}/-`;
+
+// Draws the invoice once at scale `k` (1 = normal size, smaller = more compact)
+const renderInvoice = (form: InvoiceForm, logoDataUrl: string, k: number) => {
   const doc = new jsPDF();
+  doc.setLineHeightFactor(1.18);
+
   const pageWidth = 210;
   const marginL = 12;
   const marginR = 198;
   const fullW = marginR - marginL;
+  const colGap = 4;
+  const colW = (fullW - colGap) / 2;
+  const col2X = marginL + colW + colGap;
 
-  const LABEL_SIZE = 10.5;
-  const BODY_SIZE = 10;
+  const MM = 0.3528 * 1.18; // mm per pt of line pitch
+  const LABEL = 10.5 * k;
+  const BODY = 10 * k;
+  const SMALL = 8.8 * k;
+  const LH = BODY * MM;
+  const SLH = SMALL * MM;
+  const PAGE_BOTTOM = 278;
 
-  // ── Header ──
+  let y = CONTENT_TOP;
+
+  // Starts a new page (with header) only if the block really does not fit
+  const ensure = (h: number) => {
+    if (y + h > PAGE_BOTTOM) {
+      doc.addPage();
+      drawDocHeader(doc, logoDataUrl, marginL, marginR);
+      y = BANNER_Y + 4;
+    }
+  };
+
+  // ── Header + banner ──
   drawDocHeader(doc, logoDataUrl, marginL, marginR);
+  drawDocBanner(doc, "TAX INVOICE / BILL");
 
-  // ── TAX INVOICE / BILL gradient banner ──
-  drawGradientRect(doc, 0, 42, pageWidth, 10, NAVY, TEAL);
-  doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(13);
-  doc.text("TAX INVOICE / BILL", pageWidth / 2, 48.7, { align: "center", charSpace: 1 });
+  // ── Patient info (left) | Bill No. + Date (right) ──
+  const split = marginL + fullW * 0.64;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(BODY);
+  const addrLines: string[] = form.address ? doc.splitTextToSize(`Address: ${form.address}`, split - marginL - 8) : [];
+  const r1 = 6.5 * k;
+  const r2 = r1 + 6 * k;
+  const r3 = r2 + 5.6 * k;
+  const infoH = addrLines.length ? r3 + (addrLines.length - 1) * LH + 3.5 : r2 + 4;
 
-  doc.setTextColor(20, 20, 20);
-  let y = 58;
-
-  // ── Patient info + Date / Bill No. box ──
-  const infoColSplit = marginL + fullW * 0.62;
-  const addrLines = form.address ? doc.splitTextToSize(form.address, infoColSplit - marginL - 30) : [];
-  const patientBoxH = 8 + 5 + Math.max(addrLines.length, 1) * 4.3 + 5;
   doc.setDrawColor(205, 213, 224);
   doc.setFillColor(248, 250, 252);
-  doc.roundedRect(marginL, y, fullW, patientBoxH, 2, 2, "FD");
-  doc.setDrawColor(220, 220, 220);
-  doc.line(infoColSplit, y + 3, infoColSplit, y + patientBoxH - 3);
+  doc.roundedRect(marginL, y, fullW, infoH, 2, 2, "FD");
+  doc.setDrawColor(222, 228, 236);
+  doc.setLineWidth(0.3);
+  doc.line(split, y + 3, split, y + infoH - 3);
 
-  let py = y + 6;
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(LABEL_SIZE);
+  doc.setFontSize(LABEL);
   doc.setTextColor(10, 37, 88);
-  doc.text(`Patient Name: ${form.patientName}`, marginL + 4, py);
+  doc.text(`Patient Name: ${form.patientName}`, marginL + 4, y + r1);
+
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(BODY_SIZE);
+  doc.setFontSize(BODY);
   doc.setTextColor(40, 40, 40);
-  let py2 = py + 6;
-  doc.text(`Age / Gender: ${form.ageSex || "-"}`, marginL + 4, py2);
-  py2 += 5.5;
-  if (addrLines.length) {
-    doc.text(`Address: `, marginL + 4, py2);
-    doc.text(addrLines, marginL + 4, py2 + 4.6);
-  }
+  doc.text(`Age / Gender: ${form.ageSex || "-"}`, marginL + 4, y + r2);
+  if (addrLines.length) doc.text(addrLines, marginL + 4, y + r3);
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(BODY_SIZE);
   doc.setTextColor(10, 37, 88);
-  doc.text(`Date: ${form.date}`, infoColSplit + 4, py);
-  doc.text(`Bill No.: ${form.billNo}`, infoColSplit + 4, py + 6.5);
-  y += patientBoxH + 4;
+  doc.text(`Bill No.: ${form.billNo}`, split + 5, y + r1);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(40, 40, 40);
+  doc.text(`Date: ${fmtDate(form.date)}`, split + 5, y + r2);
+  y += infoH + 4 * k;
 
   // ── Service Provided / Billing Period strip ──
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(BODY);
+  const serviceLines: string[] = doc.splitTextToSize(form.serviceProvided || "-", fullW - 50);
+  const billBase = 6.5 * k + serviceLines.length * LH;
+  const stripH = billBase + 4;
+  ensure(stripH + 6);
   doc.setDrawColor(205, 213, 224);
   doc.setFillColor(240, 249, 255);
-  doc.roundedRect(marginL, y, fullW, 15, 2, 2, "FD");
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(BODY_SIZE);
-  doc.setTextColor(10, 37, 88);
-  doc.text("Service Provided:", marginL + 4, y + 6);
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(40, 40, 40);
-  doc.text(form.serviceProvided || "-", marginL + 44, y + 6);
+  doc.roundedRect(marginL, y, fullW, stripH, 2, 2, "FD");
   doc.setFont("helvetica", "bold");
   doc.setTextColor(10, 37, 88);
-  doc.text("Billing Period:", marginL + 4, y + 12);
+  doc.text("Service Provided:", marginL + 4, y + 6.5 * k);
   doc.setFont("helvetica", "normal");
   doc.setTextColor(40, 40, 40);
-  doc.text(form.billingPeriod || "-", marginL + 44, y + 12);
-  y += 15 + 6;
+  doc.text(serviceLines, marginL + 44, y + 6.5 * k);
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(10, 37, 88);
+  doc.text("Billing Period:", marginL + 4, y + billBase);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(40, 40, 40);
+  doc.text(fmtDate(form.billingPeriod), marginL + 44, y + billBase);
+  y += stripH + 6 * k;
 
-  // ── CHARGE DETAILS table ──
+  // ── Charge details table ──
+  ensure(24);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(11);
+  doc.setFontSize(11 * k);
   doc.setTextColor(10, 37, 88);
   doc.text("Charge Details", marginL, y);
-  y += 3;
+  y += 3 * k;
 
   const validItems = form.items.filter((it) => it.particulars.trim());
   const rows = validItems.map((it, i) => {
     const qty = parseFloat(it.qty) || 0;
     const rate = parseFloat(it.rate) || 0;
-    const amount = qty * rate;
-    return [String(i + 1), it.particulars, String(qty), rate.toFixed(0), amount.toFixed(0)];
+    return [String(i + 1), it.particulars, String(qty), rate.toFixed(0), (qty * rate).toFixed(0)];
   });
   const grandTotal = validItems.reduce((sum, it) => sum + (parseFloat(it.qty) || 0) * (parseFloat(it.rate) || 0), 0);
+  const advance = parseFloat(form.advanceReceived) || 0;
+  const payable = Math.max(grandTotal - advance, 0);
 
+  const startPage = doc.getNumberOfPages();
   autoTable(doc, {
     startY: y,
     head: [["S.No.", "Particulars", "Qty", "Rate (Rs.)", "Amount (Rs.)"]],
     body: rows.length ? rows : [["-", "-", "-", "-", "-"]],
-    headStyles: { fillColor: [10, 37, 88], textColor: 255, fontSize: 9.5, fontStyle: "bold" },
-    bodyStyles: { fontSize: 9.3, textColor: [30, 30, 30] },
+    headStyles: { fillColor: [10, 37, 88], textColor: 255, fontSize: 9.5 * k, fontStyle: "bold" },
+    bodyStyles: { fontSize: 9.5 * k, textColor: [30, 30, 30] },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
+    styles: { lineColor: [226, 232, 240], lineWidth: 0.2, cellPadding: Math.max(1.4, 2.8 * k) },
     columnStyles: {
-      0: { cellWidth: 14, halign: "center" },
+      0: { cellWidth: 16, halign: "center" },
       1: { fontStyle: "bold" },
       2: { cellWidth: 18, halign: "center" },
-      3: { cellWidth: 26, halign: "right" },
-      4: { cellWidth: 28, halign: "right" },
+      3: { cellWidth: 28, halign: "right" },
+      4: { cellWidth: 32, halign: "right" },
     },
-    margin: { left: marginL, right: marginL },
+    margin: { left: marginL, right: marginL, top: BANNER_Y + 4, bottom: 22 },
     theme: "grid",
+    didParseCell: (data: any) => {
+      if (data.section === "head") {
+        const c = data.column.index;
+        data.cell.styles.halign = c === 0 || c === 2 ? "center" : c >= 3 ? "right" : "left";
+      }
+    },
+    didDrawPage: (data: any) => {
+      if (data.pageNumber > startPage) drawDocHeader(doc, logoDataUrl, marginL, marginR);
+    },
   });
-  y = (doc as any).lastAutoTable.finalY + 2;
+  y = (doc as any).lastAutoTable.finalY + 6 * k;
 
-  // Total / Grand total bar
-  doc.setFillColor(241, 245, 249);
-  doc.rect(marginL, y, fullW, 7, "F");
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
-  doc.setTextColor(30, 30, 30);
-  doc.text(`TOTAL AMOUNT`, marginR - 60, y + 5, { align: "left" });
-  doc.text(`Rs. ${grandTotal.toFixed(0)}/-`, marginR - 4, y + 5, { align: "right" });
-  y += 7;
-  drawGradientRect(doc, marginL, y, fullW, 8, NAVY, TEAL);
+  // ── Amount in words (left) | Totals block (right) ──
+  const totW = 84;
+  const totX = marginR - totW;
+  const wordsW = fullW - totW - colGap;
+  const tb1 = 14 * k;
+  const bar = 9 * k;
+  const totalsH = tb1 + bar;
+  ensure(totalsH + 4);
+
+  doc.setDrawColor(205, 213, 224);
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(totX, y, totW, tb1, 2, 2, "FD");
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9.5 * k);
+  doc.setTextColor(40, 40, 40);
+  doc.text("Total Amount", totX + 4, y + 5.8 * k);
+  doc.text(rs(grandTotal), marginR - 4, y + 5.8 * k, { align: "right" });
+  doc.text("Advance Received", totX + 4, y + 11.4 * k);
+  doc.text(rs(advance), marginR - 4, y + 11.4 * k, { align: "right" });
+  drawGradientRect(doc, totX, y + tb1, totW, bar, NAVY, TEAL);
   doc.setTextColor(255, 255, 255);
-  doc.setFontSize(10);
-  doc.text("GRAND TOTAL", marginR - 60, y + 5.5, { align: "left" });
-  doc.text(`Rs. ${grandTotal.toFixed(0)}/-`, marginR - 4, y + 5.5, { align: "right" });
-  doc.setTextColor(20, 20, 20);
-  y += 8 + 6;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10 * k);
+  doc.text("AMOUNT PAYABLE", totX + 4, y + tb1 + 6 * k);
+  doc.text(rs(payable), marginR - 4, y + tb1 + 6 * k, { align: "right" });
 
-  // ── 3-column bottom boxes: Payment Details | Notes | Payment ──
-  const advance = parseFloat(form.advanceReceived) || 0;
-  const payable = grandTotal - advance;
-  const colGap = 4;
-  const colW3 = (fullW - colGap * 2) / 3;
-  const col2X3 = marginL + colW3 + colGap;
-  const col3X3 = col2X3 + colW3 + colGap;
-  const noteLines = doc.splitTextToSize(form.notes || "-", colW3 - 8);
-  const boxH3 = Math.max(40, noteLines.length * 4.6 + 22);
-
-  // Payment Details box
+  // Amount in words
   doc.setDrawColor(205, 213, 224);
   doc.setFillColor(248, 250, 252);
-  doc.roundedRect(marginL, y, colW3, boxH3, 2, 2, "FD");
+  doc.roundedRect(marginL, y, wordsW, totalsH, 2, 2, "FD");
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.3);
-  doc.setTextColor(10, 37, 88);
-  doc.text("PAYMENT DETAILS", marginL + 4, y + 6);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.8);
-  doc.setTextColor(40, 40, 40);
-  let pdY = y + 12;
-  doc.text("Total Amount", marginL + 4, pdY);
-  doc.text(`Rs. ${grandTotal.toFixed(0)}/-`, marginL + colW3 - 4, pdY, { align: "right" });
-  pdY += 6;
-  doc.text("Advance Received", marginL + 4, pdY);
-  doc.text(`Rs. ${advance.toFixed(0)}/-`, marginL + colW3 - 4, pdY, { align: "right" });
-  pdY += 6;
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(15, 118, 110);
-  doc.text("Amount Payable", marginL + 4, pdY);
-  doc.text(`Rs. ${payable.toFixed(0)}/-`, marginL + colW3 - 4, pdY, { align: "right" });
-
-  // Notes box
-  doc.setDrawColor(205, 213, 224);
-  doc.setFillColor(248, 250, 252);
-  doc.roundedRect(col2X3, y, colW3, boxH3, 2, 2, "FD");
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.3);
-  doc.setTextColor(10, 37, 88);
-  doc.text("NOTES", col2X3 + 4, y + 6);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.3);
-  doc.setTextColor(40, 40, 40);
-  doc.text(noteLines, col2X3 + 4, y + 11.5);
-
-  // Payment box
-  doc.setDrawColor(205, 213, 224);
-  doc.setFillColor(248, 250, 252);
-  doc.roundedRect(col3X3, y, colW3, boxH3, 2, 2, "FD");
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.3);
-  doc.setTextColor(10, 37, 88);
-  doc.text("PAYMENT", col3X3 + 4, y + 6);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.8);
-  doc.setTextColor(40, 40, 40);
-  doc.text(`Payment Mode: ${form.paymentMode}`, col3X3 + 4, y + 13);
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(form.paymentStatus === "Paid" ? 21 : 185, form.paymentStatus === "Paid" ? 128 : 28, form.paymentStatus === "Paid" ? 61 : 28);
-  doc.text(`Payment Status: ${form.paymentStatus}`, col3X3 + 4, y + 20);
-  doc.setTextColor(20, 20, 20);
-  y += boxH3 + 6;
-
-  // ── Final Bill Summary box ──
-  const summaryH = 26;
-  doc.setDrawColor(205, 213, 224);
-  doc.setFillColor(248, 250, 252);
-  doc.roundedRect(marginL, y, fullW, summaryH, 2, 2, "FD");
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.8);
-  doc.setTextColor(10, 37, 88);
-  doc.text("FINAL BILL SUMMARY", marginL + 4, y + 6.5);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  doc.setTextColor(40, 40, 40);
-  doc.text(`Total Amount: Rs. ${grandTotal.toFixed(0)}/-`, marginL + 4, y + 12.5);
-  doc.text(`Advance Received: Rs. ${advance.toFixed(0)}/-`, marginL + 4, y + 17);
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(15, 118, 110);
-  doc.text(`Amount Payable: Rs. ${payable.toFixed(0)}/-`, marginL + 4, y + 22);
-
+  doc.setFontSize(8 * k);
+  doc.setTextColor(100, 116, 139);
+  doc.text("AMOUNT IN WORDS", marginL + 4, y + 6 * k);
   doc.setFont("helvetica", "italic");
-  doc.setFontSize(7.8);
-  doc.setTextColor(90, 90, 90);
-  const wordsLine = doc.splitTextToSize(`In Words: Rupees ${numberToWordsINR(payable)} Only`, fullW - 90);
-  doc.text(wordsLine, marginL + 100, y + 12.5);
+  doc.setFontSize(9.5 * k);
+  doc.setTextColor(10, 37, 88);
+  const wordsLines: string[] = doc.splitTextToSize(`Rupees ${numberToWordsINR(payable)} Only`, wordsW - 8);
+  doc.text(wordsLines, marginL + 4, y + 12 * k);
+  y += totalsH + 6 * k;
 
-  // Signature line removed per request — the "(Doctor's Signature) / Doctor at Home"
-  // block that used to sit at the bottom-right of this box is gone.
+  // ── Payment (left) | Notes (right) ──
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(SMALL);
+  const noteLines: string[] = doc.splitTextToSize(form.notes || "-", colW - 8);
+  const bottomH = Math.max(25 * k, noteLines.length * SLH + 11);
+  ensure(bottomH + 12);
 
-  // ── Footer band ──
-  drawDocFooter(doc, pageWidth);
+  doc.setDrawColor(205, 213, 224);
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(marginL, y, colW, bottomH, 2, 2, "FD");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.3 * k);
+  doc.setTextColor(10, 37, 88);
+  doc.text("PAYMENT", marginL + 4, y + 6);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9.5 * k);
+  doc.setTextColor(40, 40, 40);
+  doc.text(`Payment Mode: ${form.paymentMode}`, marginL + 4, y + 12.5 * k);
+  const paid = form.paymentStatus === "Paid";
+  doc.setFillColor(paid ? 220 : 254, paid ? 252 : 226, paid ? 231 : 226);
+  doc.roundedRect(marginL + 4, y + 15.5 * k, 30, 6.2 * k, 3, 3, "F");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.8 * k);
+  doc.setTextColor(paid ? 21 : 185, paid ? 128 : 28, paid ? 61 : 28);
+  doc.text(form.paymentStatus.toUpperCase(), marginL + 19, y + 15.5 * k + 4.4 * k, { align: "center" });
 
+  doc.setDrawColor(205, 213, 224);
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(col2X, y, colW, bottomH, 2, 2, "FD");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.3 * k);
+  doc.setTextColor(10, 37, 88);
+  doc.text("NOTES", col2X + 4, y + 6);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(SMALL);
+  doc.setTextColor(40, 40, 40);
+  doc.text(noteLines, col2X + 4, y + 11.5);
+  y += bottomH + 7 * k;
+
+  // ── Thank-you line ──
+  ensure(6);
+  doc.setFont("helvetica", "italic");
+  doc.setFontSize(9 * k);
+  doc.setTextColor(100, 116, 139);
+  doc.text("Thank you for choosing DoctorAtHome. We wish you a speedy recovery.", pageWidth / 2, y, { align: "center" });
+
+  // ── Footer on every page ──
+  drawAllFooters(doc);
+
+  return doc;
+};
+
+// Builds the invoice PDF. Tries normal size first; if it spills onto a 2nd page,
+// it shrinks spacing/fonts step by step until everything fits on a single page.
+export const buildInvoicePdf = (form: InvoiceForm, logoDataUrl: string) => {
+  let doc = renderInvoice(form, logoDataUrl, 1);
+  for (const k of [0.95, 0.9, 0.85, 0.8, 0.76, 0.72]) {
+    if (doc.getNumberOfPages() === 1) break;
+    doc = renderInvoice(form, logoDataUrl, k);
+  }
   return doc;
 };
 
@@ -375,12 +402,15 @@ export const InvoiceModal = ({ form, setForm, onClose, onGenerate, submitting }:
             <p style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: "#fff", fontFamily: FONT_HEADING }}>Generate Invoice</p>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <button
-              onClick={fillSampleData}
-              style={{ background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.3)", borderRadius: 7, color: "#fff", fontSize: 11.5, fontWeight: 600, padding: "6px 10px", cursor: "pointer" }}
-            >
-              Fill Sample Data
-            </button>
+            {/* Sirf localhost (dev) pe dikhta hai, production site pe nahi */}
+            {import.meta.env.DEV && (
+              <button
+                onClick={fillSampleData}
+                style={{ background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.3)", borderRadius: 7, color: "#fff", fontSize: 11.5, fontWeight: 600, padding: "6px 10px", cursor: "pointer" }}
+              >
+                Fill Sample Data
+              </button>
+            )}
             <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "#fff", padding: 4 }}>
               <X size={20} />
             </button>

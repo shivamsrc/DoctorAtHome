@@ -19,6 +19,16 @@ const badFile = (f: File | undefined, types: string[], max: number, label: strin
   return null;
 };
 
+// Wraps a step so the error message says exactly which step failed
+const step = async <T,>(label: string, fn: () => Promise<T>): Promise<T> => {
+  try {
+    return await fn();
+  } catch (e: any) {
+    console.error(`[DoctorSetup] step failed: ${label}`, e);
+    throw new Error(`${label}: ${e?.message || "failed"}`);
+  }
+};
+
 export default function DoctorSetup() {
   const navigate = useNavigate();
   const { loading, session, doctor, reload } = useDoctor();
@@ -99,7 +109,14 @@ export default function DoctorSetup() {
 
     setBusy(true);
     try {
-      const uid = session.user.id;
+      // Make sure the login is still valid on the server (a stale session of a deleted user fails here)
+      const { data: u, error: uErr } = await supabase.auth.getUser();
+      if (uErr || !u?.user) {
+        await supabase.auth.signOut();
+        throw new Error("Your login has expired. Please log in again and retry.");
+      }
+      const uid = u.user.id;
+
       const upload = async (bucket: string, kind: string, f: File) => {
         const path = `${uid}/${kind}-${Date.now()}.${ext(f)}`;
         const { error } = await supabase.storage.from(bucket).upload(path, f, { contentType: f.type });
@@ -109,11 +126,15 @@ export default function DoctorSetup() {
 
       let image = doctor?.image ?? null;
       if (files.photo) {
-        const p = await upload("doctor-photos", "photo", files.photo);
+        const p = await step("Photo upload", () => upload("doctor-photos", "photo", files.photo!));
         image = supabase.storage.from("doctor-photos").getPublicUrl(p).data.publicUrl;
       }
-      const aadhaar_path = files.aadhaar ? await upload("doctor-documents", "aadhaar", files.aadhaar) : existing.aadhaar_path;
-      const degree_path = files.degree ? await upload("doctor-documents", "degree", files.degree) : existing.degree_path;
+      const aadhaar_path = files.aadhaar
+        ? await step("Aadhaar upload", () => upload("doctor-documents", "aadhaar", files.aadhaar!))
+        : existing.aadhaar_path;
+      const degree_path = files.degree
+        ? await step("Degree upload", () => upload("doctor-documents", "degree", files.degree!))
+        : existing.degree_path;
 
       const fields = {
         name: form.name.trim(),
@@ -128,22 +149,28 @@ export default function DoctorSetup() {
 
       let doctorId = doctor?.id as string | undefined;
       if (doctor) {
-        const { error } = await db.from("doctors").update({ ...fields, status: "pending" }).eq("id", doctor.id);
-        if (error) throw error;
+        await step("Doctor profile update", async () => {
+          const { error } = await db.from("doctors").update({ ...fields, status: "pending" }).eq("id", doctor.id);
+          if (error) throw error;
+        });
       } else {
-        const { data, error } = await db
-          .from("doctors")
-          .insert({ ...fields, user_id: uid, status: "pending" })
-          .select("id")
-          .single();
-        if (error) throw error;
-        doctorId = data.id;
+        doctorId = await step("Doctor profile create", async () => {
+          const { data, error } = await db
+            .from("doctors")
+            .insert({ ...fields, user_id: uid, status: "pending" })
+            .select("id")
+            .single();
+          if (error) throw error;
+          return data.id as string;
+        });
       }
 
-      const { error: pErr } = await db
-        .from("doctor_private")
-        .upsert({ doctor_id: doctorId, phone, aadhaar_path, degree_path }, { onConflict: "doctor_id" });
-      if (pErr) throw pErr;
+      await step("Private details save", async () => {
+        const { error: pErr } = await db
+          .from("doctor_private")
+          .upsert({ doctor_id: doctorId, phone, aadhaar_path, degree_path }, { onConflict: "doctor_id" });
+        if (pErr) throw pErr;
+      });
 
       await reload();
       navigate("/doctor/dashboard");

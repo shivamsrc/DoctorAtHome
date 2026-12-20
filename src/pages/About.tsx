@@ -2,24 +2,18 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  ArrowRight,
-  ArrowUpRight,
+  MapPin,
+  Plus,
+  Minus,
+  CalendarCheck,
+  Stethoscope,
+  FileText,
   HeartHandshake,
   ShieldCheck,
   Clock3,
-  Stethoscope,
-  MapPin,
-  HeartPulse,
-  Target,
-  Eye,
-  Plus,
-  Minus,
-  MessageCircle,
-  CheckCircle2,
-  Sparkles,
 } from "lucide-react";
-import { Link } from "react-router-dom";
 import Layout from "@/components/Layout";
+import teamPhoto from "@/assets/team-photo.jpg";
 
 const founders = [
   {
@@ -27,38 +21,83 @@ const founders = [
     role: "Founder",
     image: "/images/suraj-kumar.png",
     description:
-      "Committed to building a more accessible and convenient healthcare experience for individuals and families.",
+      "Committed to building a more accessible and convenient healthcare experience, helping individuals and families receive care with greater comfort and confidence.",
   },
   {
     name: "Dr. Mohit Saad",
     role: "Founder",
     image: "/images/mohit-saad.png",
     description:
-      "Believes in bringing a more personal approach to healthcare, where every individual feels valued and cared for.",
+      "Believes in making healthcare more personal and approachable, where every individual feels valued, respected and supported.",
   },
 ];
 
-const values = [
+const steps = [
   {
-    icon: HeartHandshake,
+    icon: CalendarCheck,
     number: "01",
-    title: "Compassion first",
+    title: "Book Your Service",
     description:
-      "We believe every individual deserves to be treated with kindness, respect and genuine attention.",
+      "Submit your appointment request through our website with your details, location and healthcare requirements.",
   },
   {
-    icon: ShieldCheck,
+    icon: Stethoscope,
     number: "02",
-    title: "Trust & transparency",
+    title: "We Connect With You",
     description:
-      "We aim to build lasting relationships through honest communication and responsible care.",
+      "Our team contacts you to understand your needs, discuss availability and coordinate your requested service.",
+  },
+  {
+    icon: FileText,
+    number: "03",
+    title: "Receive Care at Home",
+    description:
+      "Once your appointment is confirmed, the assigned healthcare professional visits you at home. Relevant appointment records are shared as applicable.",
+  },
+];
+
+const promise = [
+  {
+    title: "Our Mission",
+    text:
+      "To simplify access to healthcare by bringing essential healthcare services closer to people. We put compassion, convenience and individual needs at the heart of every interaction.",
+  },
+  {
+    title: "Our Vision",
+    text:
+      "To create a more connected and accessible healthcare experience where individuals and families can find convenient care solutions with greater comfort and confidence.",
+  },
+  {
+    title: "Our Values",
+    text:
+      "Compassion, trust, respect and convenience guide everything we do. We believe every individual deserves to be treated with kindness, dignity and honest communication.",
+  },
+];
+
+const highlights = [
+  {
+    icon: HeartHandshake,
+    title: "People First",
+    description:
+      "We put individual needs, comfort and dignity at the centre of our approach.",
   },
   {
     icon: Clock3,
-    number: "03",
-    title: "Convenience matters",
+    title: "Convenience",
     description:
-      "We want to make accessing healthcare simpler and more comfortable for patients and their families.",
+      "We make accessing healthcare services easier from the comfort of home.",
+  },
+  {
+    icon: ShieldCheck,
+    title: "Trust & Transparency",
+    description:
+      "We value clear communication and a straightforward service experience.",
+  },
+  {
+    icon: Stethoscope,
+    title: "Connected Care",
+    description:
+      "We help individuals and families connect with suitable healthcare services.",
   },
 ];
 
@@ -66,7 +105,7 @@ const faqs = [
   {
     question: "What is Doctor at Home 247?",
     answer:
-      "Doctor at Home 247 is a home healthcare service based in Bhopal. We aim to make healthcare more accessible by helping individuals and families connect with healthcare services at home.",
+      "Doctor at Home 247 is a home healthcare service based in Bhopal, Madhya Pradesh. We aim to make healthcare more accessible by helping individuals and families connect with healthcare services at home.",
   },
   {
     question: "Which areas do you serve?",
@@ -74,24 +113,24 @@ const faqs = [
       "We currently focus on serving patients in Bhopal, Madhya Pradesh. Contact our team to confirm service availability in your particular area.",
   },
   {
-    question: "How can I book a home healthcare service?",
+    question: "What services are available through DoctorAtHome?",
     answer:
-      "You can use the Book Appointment option on our website to submit your request. Our team will get in touch to discuss your requirement and confirm the next steps.",
+      "Our services include doctor home visits, nursing and elder care, physiotherapy at home and lab tests at home. Availability may vary depending on your location and requirements.",
   },
   {
-    question: "Can I request a specific doctor?",
+    question: "How can I book a home healthcare service?",
     answer:
-      "You can share your preference while making an appointment request. Our team will check availability and guide you accordingly.",
+      "Visit our website and select the Book Appointment option. Submit your details and service requirements. Our team will contact you to discuss availability and the next steps.",
   },
   {
     question: "How will I know if my booking is confirmed?",
     answer:
-      "After receiving your request, our team will contact you to discuss availability and appointment details. Please wait for confirmation before assuming your appointment is scheduled.",
+      "After receiving your request, our team will contact you to discuss availability and appointment details. Your booking is confirmed only after receiving confirmation from our team.",
   },
   {
-    question: "How can I contact Doctor at Home 247?",
+    question: "Can I contact your team before booking?",
     answer:
-      "You can reach our team through the Contact Us page on our website. Our team can help you with appointment requests and service-related questions.",
+      "Yes. You can contact our team through the contact details available on our website to discuss your requirements and ask about service availability.",
   },
 ];
 
@@ -107,8 +146,8 @@ export default function About() {
     <Layout>
       <div className="min-h-screen bg-[#F7F9FC] text-[#173B59] overflow-hidden">
 
-        {/* HERO */}
-        <section className="relative pt-14 md:pt-20 pb-16 md:pb-24 px-5 md:px-10">
+        {/* HERO SECTION */}
+        <section className="pt-14 md:pt-24 pb-16 md:pb-28 px-5 md:px-10">
           <div className="max-w-7xl mx-auto">
             <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
 
@@ -118,12 +157,12 @@ export default function About() {
                 variants={reveal}
                 transition={{ duration: 0.7 }}
               >
-                <div className="inline-flex items-center gap-2 rounded-full bg-[#E4F7F3] text-[#119D91] px-4 py-2 text-xs md:text-sm font-bold tracking-wide">
-                  <HeartPulse size={16} />
+                <span className="inline-flex items-center gap-2 rounded-full bg-[#E4F7F3] px-4 py-2 text-sm font-bold text-[#119D91]">
+                  <span className="w-2 h-2 rounded-full bg-[#16B5A4]" />
                   ABOUT DOCTOR AT HOME 247
-                </div>
+                </span>
 
-                <h1 className="mt-7 font-['Manrope'] text-[42px] sm:text-5xl lg:text-[66px] leading-[1.12] font-extrabold tracking-[-0.055em] text-[#173B59]">
+                <h1 className="mt-7 font-['Manrope'] text-[40px] sm:text-5xl lg:text-[64px] leading-[1.1] font-extrabold tracking-[-0.055em] text-[#173B59]">
                   Healthcare that
                   <br />
                   comes closer
@@ -131,32 +170,14 @@ export default function About() {
                 </h1>
 
                 <p className="mt-7 max-w-xl text-[#667887] text-base md:text-lg leading-8">
-                  We believe healthcare should be accessible, convenient
-                  and centred around people. Our aim is to bring care
-                  closer to you and your family.
+                  We believe healthcare should be accessible, convenient and
+                  centred around people. Our aim is to bring care closer to you
+                  and your family, in the comfort of your home.
                 </p>
 
-                <div className="mt-9 flex flex-wrap gap-4">
-                  <Link
-                    to="/appointment"
-                    className="inline-flex items-center gap-3 rounded-full bg-[#16B5A4] px-7 py-4 text-white font-bold shadow-lg shadow-[#16B5A4]/20 hover:bg-[#119D91] hover:-translate-y-1 transition-all duration-300"
-                  >
-                    Book Appointment
-                    <ArrowUpRight size={19} />
-                  </Link>
-
-                  <Link
-                    to="/contact"
-                    className="inline-flex items-center gap-2 rounded-full border border-[#DCE6EC] bg-white px-7 py-4 font-semibold text-[#173B59] hover:border-[#16B5A4] transition-all"
-                  >
-                    Contact Us
-                    <ArrowRight size={17} />
-                  </Link>
-                </div>
-
-                <div className="mt-10 flex items-center gap-3 text-sm text-[#718392]">
-                  <MapPin size={18} className="text-[#16B5A4]" />
-                  Serving people in Bhopal
+                <div className="mt-8 flex items-center gap-3 text-sm md:text-base text-[#718392]">
+                  <MapPin size={20} className="text-[#16B5A4]" />
+                  Serving individuals and families in Bhopal
                 </div>
               </motion.div>
 
@@ -164,44 +185,13 @@ export default function About() {
                 initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ duration: 0.8 }}
-                className="relative"
               >
-                <div className="absolute -top-5 -right-4 w-28 h-28 rounded-full bg-[#D9F5EF] blur-2xl" />
-
-                <div className="relative rounded-[30px] overflow-hidden bg-white border border-[#E5EDF0] shadow-[0_20px_60px_rgba(23,59,89,0.10)]">
+                <div className="rounded-[26px] md:rounded-[32px] overflow-hidden bg-white border border-[#E5EDF0] p-2 md:p-3 shadow-[0_20px_60px_rgba(23,59,89,0.10)]">
                   <img
-                    src="https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=1200&q=85"
-                    alt="Healthcare professional caring for a patient"
-                    className="w-full h-[340px] md:h-[470px] object-cover"
+                    src={teamPhoto}
+                    alt="The Doctor at Home 247 team"
+                    className="w-full aspect-[4/3] object-cover object-[50%_55%] rounded-[20px] md:rounded-[24px]"
                   />
-
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#173B59]/65 via-transparent to-transparent" />
-
-                  <div className="absolute bottom-0 left-0 right-0 p-7 md:p-9 text-white">
-                    <span className="text-xs uppercase tracking-[0.2em] text-[#B9F1E6] font-bold">
-                      Our commitment
-                    </span>
-                    <h2 className="mt-3 text-2xl md:text-3xl font-bold font-['Manrope']">
-                      Care at your doorstep.
-                    </h2>
-                    <p className="mt-2 text-sm text-white/80">
-                      A more convenient way to access healthcare.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="absolute -bottom-5 -left-3 md:-left-7 bg-white border border-[#E7EFF1] shadow-xl rounded-2xl px-5 py-4 flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-full bg-[#E4F7F3] flex items-center justify-center">
-                    <HeartPulse className="text-[#16B5A4]" size={23} />
-                  </div>
-                  <div>
-                    <p className="font-bold text-[#173B59] text-sm">
-                      People first
-                    </p>
-                    <p className="text-xs text-[#82909B] mt-1">
-                      Healthcare with compassion
-                    </p>
-                  </div>
                 </div>
               </motion.div>
 
@@ -211,182 +201,79 @@ export default function About() {
 
         {/* WHO WE ARE */}
         <section className="py-20 md:py-28 px-5 md:px-10 bg-white">
-          <div className="max-w-7xl mx-auto grid lg:grid-cols-12 gap-10 lg:gap-20">
-
-            <div className="lg:col-span-4">
-              <span className="text-[#16B5A4] font-bold uppercase tracking-[0.18em] text-xs">
-                Who we are
-              </span>
-
-              <h2 className="mt-5 font-['Manrope'] text-3xl md:text-4xl font-extrabold leading-tight tracking-tight">
-                Making healthcare feel closer to home.
-              </h2>
-            </div>
-
+          <div className="max-w-5xl mx-auto text-center">
             <motion.div
               initial="hidden"
               whileInView="visible"
               viewport={{ once: true }}
               variants={reveal}
               transition={{ duration: 0.6 }}
-              className="lg:col-span-8"
             >
-              <p className="text-xl md:text-2xl leading-relaxed font-semibold text-[#244D69]">
-                Healthcare is not just about treatment. It is about
-                people, families, comfort and the confidence of knowing
-                that care is within reach.
+              <span className="text-sm font-bold tracking-[0.16em] uppercase text-[#16B5A4]">
+                WHO WE ARE
+              </span>
+
+              <h2 className="mt-5 font-['Manrope'] text-2xl md:text-4xl leading-snug md:leading-[1.35] font-bold tracking-tight text-[#173B59]">
+                Healthcare is not just about treatment. It is about people,
+                families, comfort and the confidence of knowing that care is
+                within reach.
+              </h2>
+
+              <p className="mt-8 max-w-3xl mx-auto text-[#718392] leading-8 text-base md:text-lg">
+                Doctor at Home 247 was built around a simple idea: make
+                accessing healthcare more convenient. We connect individuals
+                and families with home healthcare services while keeping their
+                comfort and needs at the centre.
               </p>
 
-              <p className="mt-7 text-[#718392] leading-8 text-base md:text-lg">
-                Doctor at Home 247 was built around a simple idea:
-                make accessing healthcare more convenient. We aim to
-                connect individuals and families with home healthcare
-                services while keeping their comfort and needs at the centre.
-              </p>
-
-              <p className="mt-5 text-[#718392] leading-8 text-base md:text-lg">
-                Our focus is on creating a thoughtful experience for
-                people seeking healthcare at home, with personal attention
-                and a commitment to making care more accessible.
+              <p className="mt-5 max-w-3xl mx-auto text-[#718392] leading-8 text-base md:text-lg">
+                From doctor home visits to nursing support, physiotherapy and
+                lab tests, we aim to simplify the way people access healthcare
+                in their everyday lives.
               </p>
             </motion.div>
-
           </div>
         </section>
 
-        {/* MISSION & VISION */}
-        <section className="py-20 md:py-28 px-5 md:px-10">
+        {/* OUR APPROACH */}
+        <section className="py-20 md:py-24 px-5 md:px-10">
           <div className="max-w-7xl mx-auto">
 
-            <div className="text-center max-w-2xl mx-auto mb-14">
-              <span className="text-[#16B5A4] font-bold uppercase tracking-[0.18em] text-xs">
-                Our purpose
+            <div className="max-w-2xl mb-12">
+              <span className="text-sm font-bold tracking-[0.16em] uppercase text-[#16B5A4]">
+                THE WAY WE WORK
               </span>
-              <h2 className="mt-5 font-['Manrope'] text-3xl md:text-5xl font-extrabold tracking-[-0.04em]">
-                What drives us forward.
+
+              <h2 className="mt-4 font-['Manrope'] text-3xl md:text-5xl font-extrabold tracking-[-0.04em]">
+                Care built around people.
               </h2>
-              <p className="mt-5 text-[#718392] leading-7">
-                A clear purpose and a shared vision shape the way we
-                approach healthcare.
+
+              <p className="mt-5 text-[#718392] leading-8 text-base md:text-lg">
+                Every family has different healthcare needs. Our approach is
+                designed to make finding and accessing care a simpler
+                experience.
               </p>
             </div>
 
-            <div className="grid md:grid-cols-2 gap-6">
-
-              <motion.div
-                initial="hidden"
-                whileInView="visible"
-                viewport={{ once: true }}
-                variants={reveal}
-                transition={{ duration: 0.6 }}
-                className="relative overflow-hidden rounded-[28px] bg-[#173B59] p-8 md:p-12 text-white min-h-[330px] flex flex-col justify-between"
-              >
-                <div className="absolute -right-10 -top-10 w-48 h-48 rounded-full border border-white/10" />
-
-                <div className="relative">
-                  <div className="w-14 h-14 rounded-2xl bg-white/10 flex items-center justify-center">
-                    <Target size={27} className="text-[#71D8C8]" />
-                  </div>
-
-                  <span className="block mt-7 text-xs uppercase tracking-[0.2em] text-[#71D8C8] font-bold">
-                    Our Mission
-                  </span>
-
-                  <h3 className="mt-4 font-['Manrope'] text-2xl md:text-3xl font-bold leading-snug">
-                    Making quality healthcare more accessible.
-                  </h3>
-
-                  <p className="mt-5 text-white/70 leading-8 text-sm md:text-base max-w-lg">
-                    Our mission is to simplify access to healthcare by
-                    bringing essential services closer to people, while
-                    keeping compassion, convenience and patient needs
-                    at the heart of every interaction.
-                  </p>
-                </div>
-              </motion.div>
-
-              <motion.div
-                initial="hidden"
-                whileInView="visible"
-                viewport={{ once: true }}
-                variants={reveal}
-                transition={{ duration: 0.6, delay: 0.12 }}
-                className="relative overflow-hidden rounded-[28px] bg-[#E4F7F3] p-8 md:p-12 text-[#173B59] min-h-[330px] flex flex-col justify-between"
-              >
-                <div className="absolute -right-10 -top-10 w-48 h-48 rounded-full border border-[#16B5A4]/15" />
-
-                <div className="relative">
-                  <div className="w-14 h-14 rounded-2xl bg-white flex items-center justify-center">
-                    <Eye size={27} className="text-[#16B5A4]" />
-                  </div>
-
-                  <span className="block mt-7 text-xs uppercase tracking-[0.2em] text-[#119D91] font-bold">
-                    Our Vision
-                  </span>
-
-                  <h3 className="mt-4 font-['Manrope'] text-2xl md:text-3xl font-bold leading-snug">
-                    A future where care feels closer to everyone.
-                  </h3>
-
-                  <p className="mt-5 text-[#607A82] leading-8 text-sm md:text-base max-w-lg">
-                    Our vision is to build a more connected and convenient
-                    healthcare experience where individuals and families
-                    can access the care they need with greater comfort
-                    and confidence.
-                  </p>
-                </div>
-              </motion.div>
-
-            </div>
-          </div>
-        </section>
-
-        {/* CORE VALUES */}
-        <section className="py-20 md:py-28 px-5 md:px-10 bg-white">
-          <div className="max-w-7xl mx-auto">
-
-            <div className="max-w-2xl mb-14">
-              <span className="text-[#16B5A4] font-bold uppercase tracking-[0.18em] text-xs">
-                Our approach
-              </span>
-
-              <h2 className="mt-5 font-['Manrope'] text-3xl md:text-5xl font-extrabold tracking-[-0.04em]">
-                The values behind our care.
-              </h2>
-
-              <p className="mt-5 text-[#718392] leading-7">
-                The principles that guide the way we think about
-                healthcare and the people we serve.
-              </p>
-            </div>
-
-            <div className="grid md:grid-cols-3 gap-5">
-              {values.map((item, index) => {
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {highlights.map((item, index) => {
                 const Icon = item.icon;
 
                 return (
                   <motion.div
-                    key={item.number}
+                    key={item.title}
                     initial="hidden"
                     whileInView="visible"
                     viewport={{ once: true }}
                     variants={reveal}
-                    transition={{ duration: 0.5, delay: index * 0.12 }}
-                    className="group border border-[#E5EDF0] rounded-[24px] p-7 md:p-9 shadow-[0_5px_25px_rgba(23,59,89,0.035)] hover:shadow-[0_18px_40px_rgba(23,59,89,0.09)] hover:-translate-y-1 transition-all duration-300"
+                    transition={{ duration: 0.5, delay: index * 0.1 }}
+                    className="bg-white border border-[#E5EDF0] rounded-[24px] p-7 shadow-[0_5px_25px_rgba(23,59,89,0.035)] hover:shadow-[0_18px_40px_rgba(23,59,89,0.09)] hover:-translate-y-1 transition-all duration-300"
                   >
-                    <div className="flex justify-between items-center">
-                      <div className="w-14 h-14 rounded-2xl bg-[#E4F7F3] flex items-center justify-center group-hover:bg-[#16B5A4] transition-colors">
-                        <Icon
-                          size={25}
-                          className="text-[#16B5A4] group-hover:text-white transition-colors"
-                        />
-                      </div>
-                      <span className="text-sm font-bold text-[#A5B5BF]">
-                        {item.number}
-                      </span>
+                    <div className="w-14 h-14 rounded-2xl bg-[#E4F7F3] flex items-center justify-center">
+                      <Icon size={25} className="text-[#16B5A4]" />
                     </div>
 
-                    <h3 className="mt-9 text-xl font-bold font-['Manrope']">
+                    <h3 className="mt-7 text-xl font-bold font-['Manrope']">
                       {item.title}
                     </h3>
 
@@ -400,22 +287,133 @@ export default function About() {
           </div>
         </section>
 
-        {/* FOUNDERS */}
-        <section className="py-20 md:py-28 px-5 md:px-10">
+        {/* HOW IT WORKS */}
+        <section className="py-20 md:py-28 px-5 md:px-10 bg-white">
           <div className="max-w-7xl mx-auto">
 
-            <div className="text-center max-w-2xl mx-auto mb-14">
-              <span className="text-[#16B5A4] font-bold uppercase tracking-[0.18em] text-xs">
-                The people behind the vision
+            <div className="max-w-2xl mb-12 md:mb-16">
+              <span className="text-sm font-bold tracking-[0.16em] uppercase text-[#16B5A4]">
+                SIMPLE & CONVENIENT
               </span>
 
-              <h2 className="mt-5 font-['Manrope'] text-3xl md:text-5xl font-extrabold tracking-[-0.04em]">
+              <h2 className="mt-4 font-['Manrope'] text-3xl md:text-5xl font-extrabold tracking-[-0.04em]">
+                How it works.
+              </h2>
+
+              <p className="mt-5 text-[#718392] leading-7 md:text-lg">
+                Getting healthcare at home should be simple. Here is how we
+                help you get started.
+              </p>
+            </div>
+
+            <div className="grid md:grid-cols-3 gap-5">
+              {steps.map((step, index) => {
+                const Icon = step.icon;
+
+                return (
+                  <motion.div
+                    key={step.number}
+                    initial="hidden"
+                    whileInView="visible"
+                    viewport={{ once: true }}
+                    variants={reveal}
+                    transition={{ duration: 0.5, delay: index * 0.12 }}
+                    className="group bg-[#F7F9FC] border border-[#E5EDF0] rounded-[24px] p-7 md:p-9 shadow-[0_5px_25px_rgba(23,59,89,0.035)] hover:shadow-[0_18px_40px_rgba(23,59,89,0.09)] hover:-translate-y-1 transition-all duration-300"
+                  >
+                    <div className="flex justify-between items-center">
+                      <div className="w-14 h-14 rounded-2xl bg-[#E4F7F3] flex items-center justify-center group-hover:bg-[#16B5A4] transition-colors">
+                        <Icon
+                          size={25}
+                          className="text-[#16B5A4] group-hover:text-white transition-colors"
+                        />
+                      </div>
+
+                      <span className="text-sm font-bold text-[#A5B5BF]">
+                        {step.number}
+                      </span>
+                    </div>
+
+                    <h3 className="mt-9 text-xl font-bold font-['Manrope']">
+                      {step.title}
+                    </h3>
+
+                    <p className="mt-4 text-[#718392] leading-7 text-sm md:text-base">
+                      {step.description}
+                    </p>
+                  </motion.div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* MISSION, VISION & VALUES */}
+        <section className="px-5 md:px-10 py-20 md:py-28">
+          <div className="max-w-7xl mx-auto relative overflow-hidden rounded-[28px] md:rounded-[36px] bg-[#173B59]">
+
+            <div className="absolute -right-24 -top-28 w-[380px] h-[380px] rounded-full border border-white/10" />
+
+            <div className="absolute -left-24 -bottom-44 w-[340px] h-[340px] rounded-full bg-[#16B5A4]/10 blur-3xl" />
+
+            <div className="relative z-10 px-7 md:px-14 py-12 md:py-16">
+
+              <span className="text-sm font-bold tracking-[0.16em] uppercase text-[#71D8C8]">
+                WHAT DEFINES US
+              </span>
+
+              <h2 className="mt-4 font-['Manrope'] text-3xl md:text-5xl font-extrabold tracking-[-0.04em] text-white max-w-2xl leading-[1.12]">
+                What drives us forward.
+              </h2>
+
+              <p className="mt-5 text-white/70 leading-8 text-base md:text-lg max-w-2xl">
+                Our purpose goes beyond providing convenience. It is about
+                creating a healthcare experience built on compassion,
+                accessibility and trust.
+              </p>
+
+              <div className="mt-10 md:mt-14 grid md:grid-cols-3 gap-8 md:gap-0">
+                {promise.map((item, index) => (
+                  <motion.div
+                    key={item.title}
+                    initial="hidden"
+                    whileInView="visible"
+                    viewport={{ once: true }}
+                    variants={reveal}
+                    transition={{ duration: 0.6, delay: index * 0.12 }}
+                    className={`md:px-8 ${
+                      index === 0 ? "md:pl-0" : "md:border-l md:border-white/15"
+                    } ${index === promise.length - 1 ? "md:pr-0" : ""}`}
+                  >
+                    <h3 className="font-['Manrope'] text-xl md:text-2xl font-bold text-[#71D8C8]">
+                      {item.title}
+                    </h3>
+
+                    <p className="mt-4 text-white/75 leading-8 text-sm md:text-base">
+                      {item.text}
+                    </p>
+                  </motion.div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* FOUNDERS */}
+        <section className="py-20 md:py-28 px-5 md:px-10 bg-white">
+          <div className="max-w-7xl mx-auto">
+
+            <div className="text-center max-w-2xl mx-auto mb-12 md:mb-14">
+              <span className="text-sm font-bold tracking-[0.16em] uppercase text-[#16B5A4]">
+                THE PEOPLE BEHIND THE VISION
+              </span>
+
+              <h2 className="mt-4 font-['Manrope'] text-3xl md:text-5xl font-extrabold tracking-[-0.04em]">
                 Meet our founders.
               </h2>
 
-              <p className="mt-5 text-[#718392] leading-7">
-                United by a shared vision to make healthcare more
-                accessible, personal and convenient.
+              <p className="mt-5 text-[#718392] leading-7 md:text-lg">
+                United by a shared vision to make healthcare more accessible,
+                personal and convenient for individuals and families.
               </p>
             </div>
 
@@ -428,34 +426,27 @@ export default function About() {
                   viewport={{ once: true }}
                   variants={reveal}
                   transition={{ duration: 0.6, delay: index * 0.15 }}
-                  className="group bg-white rounded-[26px] border border-[#E5EDF0] p-3 shadow-[0_8px_30px_rgba(23,59,89,0.06)] hover:shadow-[0_18px_45px_rgba(23,59,89,0.12)] transition-all duration-300"
+                  className="group bg-[#F7F9FC] rounded-[26px] border border-[#E5EDF0] p-3 shadow-[0_8px_30px_rgba(23,59,89,0.06)] hover:shadow-[0_18px_45px_rgba(23,59,89,0.12)] transition-all duration-300"
                 >
-                  <div className="relative h-[310px] sm:h-[370px] overflow-hidden rounded-[20px] bg-[#F0F3F5]">
+                  <div className="h-[310px] sm:h-[370px] overflow-hidden rounded-[20px] bg-[#F0F3F5]">
                     <img
                       src={founder.image}
                       alt={founder.name}
+                      loading="lazy"
                       className="w-full h-full object-cover object-top group-hover:scale-[1.035] transition-transform duration-700"
                     />
-
-                    <div className="absolute top-4 left-4 rounded-full bg-[#16B5A4] text-white px-4 py-2 text-xs font-bold shadow-lg flex items-center gap-2">
-                      <Stethoscope size={14} />
-                      Founder
-                    </div>
                   </div>
 
                   <div className="px-4 pt-5 pb-6">
-                    <div className="flex items-center justify-between gap-3">
-                      <h3 className="font-['Manrope'] text-xl md:text-2xl font-extrabold tracking-tight text-[#173B59]">
-                        {founder.name}
-                      </h3>
+                    <h3 className="font-['Manrope'] text-xl md:text-2xl font-extrabold tracking-tight text-[#173B59]">
+                      {founder.name}
+                    </h3>
 
-                      <CheckCircle2
-                        size={21}
-                        className="shrink-0 text-[#16B5A4]"
-                      />
-                    </div>
+                    <p className="mt-1 text-sm font-semibold text-[#16B5A4]">
+                      {founder.role}
+                    </p>
 
-                    <p className="mt-3 text-sm md:text-base leading-7 text-[#718392]">
+                    <p className="mt-4 text-sm md:text-base leading-7 text-[#718392]">
                       {founder.description}
                     </p>
                   </div>
@@ -466,157 +457,108 @@ export default function About() {
         </section>
 
         {/* FAQ */}
-        <section className="py-20 md:py-28 px-5 md:px-10 bg-white">
-          <div className="max-w-7xl mx-auto grid lg:grid-cols-12 gap-12 lg:gap-20">
+        <section className="py-20 md:py-28 px-5 md:px-10">
+          <div className="max-w-4xl mx-auto">
 
-            <div className="lg:col-span-4">
-              <span className="text-[#16B5A4] font-bold uppercase tracking-[0.18em] text-xs">
-                FAQs
+            <div className="text-center">
+              <span className="text-sm font-bold tracking-[0.16em] uppercase text-[#16B5A4]">
+                NEED TO KNOW MORE?
               </span>
 
-              <h2 className="mt-5 font-['Manrope'] text-3xl md:text-5xl font-extrabold tracking-[-0.045em] leading-tight">
-                Questions?
-                <span className="text-[#16B5A4]"> We've got answers.</span>
+              <h2 className="mt-4 font-['Manrope'] text-3xl md:text-5xl font-extrabold tracking-[-0.045em] leading-tight text-center">
+                Common questions.
               </h2>
 
-              <p className="mt-6 text-[#718392] leading-8">
-                Find answers to some common questions about Doctor at
-                Home 247 and how to get in touch with our team.
+              <p className="mt-5 text-[#718392] leading-7 text-base md:text-lg">
+                Find answers to some of the most common questions about our
+                services and booking process.
               </p>
-
-              <div className="mt-9 rounded-2xl bg-[#EAF8F5] p-6">
-                <div className="w-12 h-12 bg-white rounded-xl flex items-center justify-center">
-                  <MessageCircle size={23} className="text-[#16B5A4]" />
-                </div>
-
-                <h3 className="mt-5 font-bold text-lg">
-                  Still have questions?
-                </h3>
-
-                <p className="mt-2 text-sm text-[#718392] leading-6">
-                  Our team can help you with your queries and appointment
-                  requests.
-                </p>
-
-                <Link
-                  to="/contact"
-                  className="inline-flex items-center gap-2 mt-5 text-[#119D91] font-bold text-sm hover:gap-4 transition-all"
-                >
-                  Contact our team
-                  <ArrowRight size={17} />
-                </Link>
-              </div>
             </div>
 
-            <div className="lg:col-span-8">
-              <div className="border-t border-[#E5EDF0]">
-                {faqs.map((faq, index) => {
-                  const isOpen = activeFaq === index;
+            <div className="mt-12 border-t border-[#E5EDF0]">
+              {faqs.map((faq, index) => {
+                const isOpen = activeFaq === index;
 
-                  return (
-                    <div
-                      key={faq.question}
-                      className="border-b border-[#E5EDF0]"
+                return (
+                  <div key={faq.question} className="border-b border-[#E5EDF0]">
+                    <button
+                      type="button"
+                      onClick={() => setActiveFaq(isOpen ? null : index)}
+                      aria-expanded={isOpen}
+                      className="w-full flex items-center justify-between gap-5 py-6 text-left group"
                     >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setActiveFaq(isOpen ? null : index)
-                        }
-                        aria-expanded={isOpen}
-                        className="w-full flex items-center justify-between gap-5 py-6 text-left group"
+                      <span
+                        className={`font-semibold text-base md:text-lg transition-colors ${
+                          isOpen ? "text-[#119D91]" : "text-[#173B59]"
+                        }`}
                       >
-                        <span
-                          className={`font-semibold text-base md:text-lg transition-colors ${
-                            isOpen
-                              ? "text-[#119D91]"
-                              : "text-[#173B59]"
-                          }`}
-                        >
-                          {faq.question}
-                        </span>
+                        {faq.question}
+                      </span>
 
-                        <span
-                          className={`w-9 h-9 shrink-0 rounded-full flex items-center justify-center transition-all ${
-                            isOpen
-                              ? "bg-[#16B5A4] text-white"
-                              : "bg-[#EAF0F3] text-[#173B59] group-hover:bg-[#DDF5EF]"
-                          }`}
-                        >
-                          {isOpen ? <Minus size={17} /> : <Plus size={17} />}
-                        </span>
-                      </button>
+                      <span
+                        className={`w-9 h-9 shrink-0 rounded-full flex items-center justify-center transition-all ${
+                          isOpen
+                            ? "bg-[#16B5A4] text-white"
+                            : "bg-[#EAF0F3] text-[#173B59] group-hover:bg-[#DDF5EF]"
+                        }`}
+                      >
+                        {isOpen ? <Minus size={17} /> : <Plus size={17} />}
+                      </span>
+                    </button>
 
-                      <AnimatePresence initial={false}>
-                        {isOpen && (
-                          <motion.div
-                            initial={{ height: 0, opacity: 0 }}
-                            animate={{ height: "auto", opacity: 1 }}
-                            exit={{ height: 0, opacity: 0 }}
-                            transition={{ duration: 0.25 }}
-                            className="overflow-hidden"
-                          >
-                            <p className="pb-6 pr-10 text-[#718392] text-sm md:text-base leading-7 max-w-2xl">
-                              {faq.answer}
-                            </p>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </div>
-                  );
-                })}
-              </div>
+                    <AnimatePresence initial={false}>
+                      {isOpen && (
+                        <motion.div
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: "auto", opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
+                          transition={{ duration: 0.25 }}
+                          className="overflow-hidden"
+                        >
+                          <p className="pb-6 pr-10 text-[#718392] text-sm md:text-base leading-7 max-w-2xl">
+                            {faq.answer}
+                          </p>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                );
+              })}
             </div>
-
           </div>
         </section>
 
-        {/* FINAL CTA */}
-        <section className="px-5 md:px-10 py-20 md:py-24">
-          <div className="max-w-7xl mx-auto relative overflow-hidden rounded-[30px] md:rounded-[38px] bg-[#173B59]">
+        {/* CLOSING CTA */}
+        <section className="px-5 md:px-10 py-20 md:py-28 bg-white">
+          <div className="max-w-5xl mx-auto text-center">
 
-            <div className="absolute -right-20 -top-32 w-[420px] h-[420px] rounded-full border border-white/10" />
-            <div className="absolute -right-5 -top-20 w-[290px] h-[290px] rounded-full border border-white/10" />
-            <div className="absolute -left-20 -bottom-48 w-[350px] h-[350px] rounded-full bg-[#16B5A4]/10 blur-3xl" />
+            <span className="text-sm font-bold tracking-[0.16em] uppercase text-[#16B5A4]">
+              DOCTOR AT HOME 247
+            </span>
 
-            <div className="relative z-10 grid lg:grid-cols-12 gap-10 items-center px-8 md:px-14 lg:px-16 py-14 md:py-20">
+            <h2 className="mt-5 font-['Manrope'] text-3xl md:text-6xl font-extrabold tracking-[-0.045em] leading-[1.12] text-[#173B59]">
+              Because your health deserves
+              <span className="text-[#16B5A4]"> to come first.</span>
+            </h2>
 
-              <div className="lg:col-span-8">
-                <div className="inline-flex items-center gap-2 text-[#71D8C8] text-xs uppercase tracking-[0.2em] font-bold">
-                  <Sparkles size={16} />
-                  Your care, our commitment
-                </div>
+            <p className="mt-6 text-[#718392] text-base md:text-lg leading-8 max-w-xl mx-auto">
+              Making healthcare more accessible, convenient and closer to
+              home. Let us help you take the next step towards better care.
+            </p>
 
-                <h2 className="mt-6 text-white font-['Manrope'] text-3xl md:text-5xl lg:text-[54px] font-extrabold tracking-[-0.045em] leading-[1.15] max-w-3xl">
-                  Because your health deserves to come first.
-                </h2>
+            <a
+              href="/appointment"
+              className="inline-flex items-center justify-center mt-9 px-8 py-4 rounded-xl bg-[#16B5A4] text-white font-bold text-base shadow-[0_10px_25px_rgba(22,181,164,0.20)] hover:bg-[#119D91] hover:-translate-y-1 transition-all duration-300"
+            >
+              Book an Appointment
+              <span className="ml-3 text-xl">→</span>
+            </a>
 
-                <p className="mt-6 text-white/70 text-base md:text-lg leading-8 max-w-xl">
-                  Whenever you need healthcare support, take the first
-                  step towards a more convenient care experience with
-                  Doctor at Home 247.
-                </p>
-              </div>
-
-              <div className="lg:col-span-4 flex flex-col sm:flex-row lg:flex-col gap-4 lg:items-start">
-                <Link
-                  to="/appointment"
-                  className="w-full sm:w-auto lg:w-full inline-flex items-center justify-center gap-3 bg-[#16B5A4] text-white px-7 py-4 rounded-full font-bold hover:bg-[#119D91] hover:-translate-y-1 transition-all shadow-lg shadow-black/10"
-                >
-                  Book an Appointment
-                  <ArrowUpRight size={19} />
-                </Link>
-
-                <Link
-                  to="/contact"
-                  className="w-full sm:w-auto lg:w-full inline-flex items-center justify-center gap-3 border border-white/25 text-white px-7 py-4 rounded-full font-semibold hover:bg-white/10 transition-all"
-                >
-                  Talk to Our Team
-                  <ArrowRight size={18} />
-                </Link>
-              </div>
-
+            <div className="mt-8 flex items-center justify-center gap-2 text-sm md:text-base text-[#718392]">
+              <MapPin size={17} className="text-[#16B5A4]" />
+              Bhopal, Madhya Pradesh
             </div>
+
           </div>
         </section>
 

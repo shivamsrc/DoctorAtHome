@@ -4,7 +4,8 @@ import { X, Trash2, Plus, FileText } from "lucide-react";
 import {
   COLORS, FONT_HEADING, NAVY, TEAL,
   inputSt, labelSt, quickPickSt,
-  drawGradientRect, drawDocHeader, drawDocFooter, drawSectionHeader,
+  drawDocHeader, drawDocBanner, drawAllFooters, drawSectionHeader,
+  fmtDate, withDr, BANNER_Y, CONTENT_TOP,
   type Appointment,
 } from "./pdfShared";
 
@@ -71,11 +72,19 @@ export interface Medicine {
   notes: string;
 }
 
+export interface DoctorInfo {
+  name?: string | null;
+  qualification?: string | null;
+  specialization?: string | null;
+}
+
 export interface PrescriptionForm {
   patientName: string;
   ageSex: string;
   address: string;
   date: string;
+  doctorName: string;
+  doctorQualification: string;
   chiefComplaints: string;
   clinicalAssessment: string;
   rbs: string;
@@ -96,11 +105,15 @@ export interface PrescriptionForm {
   followUp: string;
 }
 
-export const emptyPrescriptionForm = (a: Appointment): PrescriptionForm => ({
+// `doctor` = the doctor creating this prescription (doctor dashboard passes it).
+// If not given, the doctor assigned to the booking is used.
+export const emptyPrescriptionForm = (a: Appointment, doctor?: DoctorInfo): PrescriptionForm => ({
   patientName: a.patient_name || "",
   ageSex: "",
   address: a.address || "",
   date: new Date().toISOString().slice(0, 10),
+  doctorName: withDr(doctor?.name || a.assigned_doctor || ""),
+  doctorQualification: [doctor?.qualification, doctor?.specialization].filter(Boolean).join(" · "),
   chiefComplaints: "",
   clinicalAssessment: "",
   rbs: "",
@@ -121,7 +134,7 @@ export const emptyPrescriptionForm = (a: Appointment): PrescriptionForm => ({
   followUp: "Review after 3 days or earlier if symptoms worsen",
 });
 
-// Sample data used by the "Fill Sample Data" button in the modal
+// Sample data used by the "Fill Sample Data" button (sirf localhost / dev build mein dikhta hai)
 export const samplePrescriptionData = (prev: PrescriptionForm): PrescriptionForm => ({
   ...prev,
   ageSex: "45 Years / Male",
@@ -146,9 +159,18 @@ export const samplePrescriptionData = (prev: PrescriptionForm): PrescriptionForm
   followUp: "Review after 3 days or earlier if symptoms worsen",
 });
 
-// Builds the prescription PDF matching the reference design — boxed sections, single page
-export const buildPrescriptionPdf = (form: PrescriptionForm, logoDataUrl: string) => {
+// Adds the unit to a vitals value only if the doctor did not type one already
+const withUnit = (key: string, val: string) => {
+  const v = (val || "").trim();
+  if (!v) return "-";
+  return /[a-z%°]/i.test(v) ? v : `${v} ${VITALS_UNITS[key]}`;
+};
+
+// Draws the prescription once at scale `k` (1 = normal size, smaller = more compact)
+const renderPrescription = (form: PrescriptionForm, logoDataUrl: string, k: number) => {
   const doc = new jsPDF();
+  doc.setLineHeightFactor(1.18);
+
   const pageWidth = 210;
   const marginL = 12;
   const marginR = 198;
@@ -157,148 +179,221 @@ export const buildPrescriptionPdf = (form: PrescriptionForm, logoDataUrl: string
   const colW = (fullW - colGap) / 2;
   const col2X = marginL + colW + colGap;
 
-  const LABEL_SIZE = 10.5;
-  const BODY_SIZE = 10;
-  const LINE_H = 4.8;
+  const MM = 0.3528 * 1.18; // mm per pt of line pitch
+  const LABEL = 10.5 * k;
+  const BODY = 10 * k;
+  const SMALL = 8.8 * k;
+  const LH = BODY * MM;
+  const SLH = SMALL * MM;
+  const GAP = 5 * k;
+  const PAGE_BOTTOM = 278;
 
-  // ── Header ──
+  let y = CONTENT_TOP;
+
+  // Starts a new page (with header) only if the block really does not fit
+  const ensure = (h: number) => {
+    if (y + h > PAGE_BOTTOM) {
+      doc.addPage();
+      drawDocHeader(doc, logoDataUrl, marginL, marginR);
+      y = BANNER_Y + 4;
+    }
+  };
+
+  // ── Header + banner ──
   drawDocHeader(doc, logoDataUrl, marginL, marginR);
-
-  // ── PRESCRIPTION gradient banner ──
-  drawGradientRect(doc, 0, 42, pageWidth, 10, NAVY, TEAL);
-  doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(13);
-  doc.text("PRESCRIPTION", pageWidth / 2, 48.7, { align: "center", charSpace: 1 });
-
-  doc.setTextColor(20, 20, 20);
-  let y = 58;
+  drawDocBanner(doc, "PRESCRIPTION");
 
   // ── Patient info box ──
-  const addrLines = form.address ? doc.splitTextToSize(`Address: ${form.address}`, fullW - 60) : [];
-  const patientBoxH = 8 + 6 + 6 + Math.max(addrLines.length, 1) * 4.6 + 3;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(BODY);
+  const addrLines: string[] = form.address ? doc.splitTextToSize(`Address: ${form.address}`, fullW - 8) : [];
+  const r1 = 6.5 * k;
+  const r2 = r1 + 6 * k;
+  const r3 = r2 + 5.6 * k;
+  const patientBoxH = addrLines.length ? r3 + (addrLines.length - 1) * LH + 3.5 : r2 + 4;
+  ensure(patientBoxH + GAP);
   doc.setDrawColor(205, 213, 224);
   doc.setFillColor(248, 250, 252);
   doc.roundedRect(marginL, y, fullW, patientBoxH, 2, 2, "FD");
-  let py = y + 7;
+
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(LABEL_SIZE);
+  doc.setFontSize(LABEL);
   doc.setTextColor(10, 37, 88);
-  doc.text(`Patient Name: ${form.patientName}`, marginL + 4, py);
-  doc.text(`Date: ${form.date}`, marginR - 4, py, { align: "right" });
-  py += 6.5;
+  doc.text(`Patient Name: ${form.patientName}`, marginL + 4, y + r1);
+  doc.text(`Date: ${fmtDate(form.date)}`, marginR - 4, y + r1, { align: "right" });
+
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(BODY_SIZE);
+  doc.setFontSize(BODY);
   doc.setTextColor(40, 40, 40);
-  doc.text(`Age / Sex: ${form.ageSex || "-"}`, marginL + 4, py);
-  py += 6;
-  if (addrLines.length) {
-    doc.text(addrLines, marginL + 4, py);
+  doc.text(`Age / Sex: ${form.ageSex || "-"}`, marginL + 4, y + r2);
+  if (form.doctorName.trim()) {
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(10, 37, 88);
+    doc.text(`Doctor: ${form.doctorName.trim()}`, marginR - 4, y + r2, { align: "right" });
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(40, 40, 40);
   }
-  y += patientBoxH + 5;
+  if (addrLines.length) doc.text(addrLines, marginL + 4, y + r3);
+  y += patientBoxH + GAP;
 
-  // ── Chief Complaints | Clinical Assessment (two boxes) ──
-  const complaintLines = (form.chiefComplaints || "-").split("\n").filter(Boolean).map((l) => doc.splitTextToSize(`• ${l}`, colW - 8));
-  const complaintTotalLines = complaintLines.reduce((a: number, l: string[]) => a + l.length, 0) || 1;
-  const assessLines = doc.splitTextToSize(form.clinicalAssessment || "-", colW - 8);
-  const leftContentH = complaintTotalLines * LINE_H;
-  const rightContentH = assessLines.length * LINE_H + 12;
-  const boxH = Math.max(leftContentH, rightContentH) + 15;
+  // ── Chief Complaints | Clinical Assessment ──
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(BODY);
+  const complaintLines: string[][] = (form.chiefComplaints || "-")
+    .split("\n").filter(Boolean)
+    .map((l) => doc.splitTextToSize(`• ${l}`, colW - 8));
+  const complaintTotal = complaintLines.reduce((a, l) => a + l.length, 0) || 1;
+  const assessLines: string[] = doc.splitTextToSize(form.clinicalAssessment || "-", colW - 8);
+  const boxH = Math.max(complaintTotal, assessLines.length) * LH + 12 + 3;
 
+  ensure(boxH + GAP);
   let cy = drawSectionHeader(doc, marginL, y, colW, boxH, "Chief Complaints");
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(BODY_SIZE);
+  doc.setFontSize(BODY);
   doc.setTextColor(30, 30, 30);
-  complaintLines.forEach((lines: string[]) => {
+  complaintLines.forEach((lines) => {
     doc.text(lines, marginL + 4, cy);
-    cy += lines.length * LINE_H;
+    cy += lines.length * LH;
   });
 
-  let ay = drawSectionHeader(doc, col2X, y, colW, boxH, "Clinical Assessment");
+  const ay = drawSectionHeader(doc, col2X, y, colW, boxH, "Clinical Assessment");
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(BODY_SIZE);
+  doc.setFontSize(BODY);
+  doc.setTextColor(30, 30, 30);
   doc.text(assessLines, col2X + 4, ay);
-  ay += assessLines.length * LINE_H + 3;
-  doc.setFillColor(224, 246, 242);
-  doc.roundedRect(col2X + 3, ay, colW - 6, 7.5, 1.5, 1.5, "F");
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.8);
-  doc.setTextColor(15, 118, 110);
-  doc.text(
-    `RBS: ${form.rbs || "-"}  BP: ${form.bp || "-"}  PR: ${form.pr || "-"}  SpO2: ${form.spo2 || "-"}  Temp: ${form.temp || "-"}`,
-    col2X + 5, ay + 5
-  );
-  doc.setTextColor(20, 20, 20);
-  y += boxH + 5;
+  y += boxH + GAP;
 
-  // ── Past History | Examination (two boxes) ──
-  const histLines = doc.splitTextToSize(form.pastHistory || "-", colW - 8);
-  const examText = `CNS: ${form.cns || "-"}   CVS: ${form.cvs || "-"}   RS: ${form.rs || "-"}   P/A: ${form.pa || "-"}   Others: ${form.othersExam || "-"}`;
-  const examLines = doc.splitTextToSize(examText, colW - 8);
-  const boxH2 = Math.max(histLines.length, examLines.length) * LINE_H + 10;
+  // ── Vitals strip (5 equal cells across the full width) ──
+  const vh = 13 * k;
+  ensure(vh + GAP);
+  doc.setDrawColor(20, 184, 166);
+  doc.setFillColor(240, 253, 250);
+  doc.roundedRect(marginL, y, fullW, vh, 2, 2, "FD");
+  const vitals: [string, string, string][] = [
+    ["RBS", "rbs", form.rbs],
+    ["BP", "bp", form.bp],
+    ["PULSE", "pr", form.pr],
+    ["SpO2", "spo2", form.spo2],
+    ["TEMP", "temp", form.temp],
+  ];
+  const cellW = fullW / vitals.length;
+  vitals.forEach(([label, key, val], i) => {
+    const cx = marginL + cellW * i + cellW / 2;
+    if (i > 0) {
+      doc.setDrawColor(190, 230, 222);
+      doc.setLineWidth(0.2);
+      doc.line(marginL + cellW * i, y + 2.5 * k, marginL + cellW * i, y + vh - 2.5 * k);
+    }
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7 * k);
+    doc.setTextColor(15, 118, 110);
+    doc.text(label, cx, y + 5 * k, { align: "center" });
+    doc.setFontSize(9.3 * k);
+    doc.setTextColor(10, 37, 88);
+    doc.text(withUnit(key, val), cx, y + 10.2 * k, { align: "center" });
+  });
+  y += vh + GAP;
 
-  let hy = drawSectionHeader(doc, marginL, y, colW, boxH2, "Past History");
+  // ── Past History | Examination ──
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(BODY_SIZE);
+  doc.setFontSize(BODY);
+  const histLines: string[] = doc.splitTextToSize(form.pastHistory || "-", colW - 8);
+  const examText = [
+    `CNS: ${form.cns || "-"}`,
+    `CVS: ${form.cvs || "-"}`,
+    `RS: ${form.rs || "-"}`,
+    `P/A: ${form.pa || "-"}`,
+    `Others: ${form.othersExam || "-"}`,
+  ].join("   |   ");
+  const examLines: string[] = doc.splitTextToSize(examText, colW - 8);
+  const boxH2 = Math.max(histLines.length, examLines.length) * LH + 12 + 2.5;
+
+  ensure(boxH2 + GAP);
+  const hy = drawSectionHeader(doc, marginL, y, colW, boxH2, "Past History");
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(BODY);
+  doc.setTextColor(30, 30, 30);
   doc.text(histLines, marginL + 4, hy);
-
-  let ey = drawSectionHeader(doc, col2X, y, colW, boxH2, "Examination");
+  const ey = drawSectionHeader(doc, col2X, y, colW, boxH2, "Examination");
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(BODY);
+  doc.setTextColor(30, 30, 30);
   doc.text(examLines, col2X + 4, ey);
-  y += boxH2 + 6;
+  y += boxH2 + GAP + 1;
 
-  // ── Medicines table with a slim "Rx" badge on the left ──
-  const medRows = form.medicines.filter((m) => m.name.trim()).map((m, i) => [String(i + 1), m.name, m.dose, m.duration, m.notes]);
-  const rxBadgeW = 15;
-  const tableStartY = y;
+  // ── Rx + medicines table ──
+  ensure(28);
+  doc.setFont("helvetica", "bolditalic");
+  doc.setFontSize(17 * k);
+  doc.setTextColor(10, 37, 88);
+  doc.text("Rx", marginL, y + 5 * k);
+  doc.setDrawColor(20, 184, 166);
+  doc.setLineWidth(0.5);
+  doc.line(marginL + 11, y + 4 * k, marginR, y + 4 * k);
+  y += 8 * k;
+
+  const medRows = form.medicines
+    .filter((m) => m.name.trim())
+    .map((m, i) => [String(i + 1), m.name, m.dose, m.duration, m.notes]);
+  const startPage = doc.getNumberOfPages();
   autoTable(doc, {
     startY: y,
     head: [["Sr.", "Medicine", "Dose & Frequency", "Duration", "Route / Notes"]],
     body: medRows.length ? medRows : [["-", "-", "-", "-", "-"]],
-    headStyles: { fillColor: [10, 37, 88], textColor: 255, fontSize: 9.5, fontStyle: "bold" },
-    bodyStyles: { fontSize: 9.3, textColor: [30, 30, 30] },
-    columnStyles: { 1: { fontStyle: "bold" } },
-    margin: { left: marginL + rxBadgeW, right: marginL },
+    headStyles: { fillColor: [10, 37, 88], textColor: 255, fontSize: 9.5 * k, fontStyle: "bold", halign: "left" },
+    bodyStyles: { fontSize: 9.3 * k, textColor: [30, 30, 30] },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
+    styles: { lineColor: [226, 232, 240], lineWidth: 0.2, cellPadding: Math.max(1.3, 2.6 * k) },
+    columnStyles: { 0: { cellWidth: 12, halign: "center" }, 1: { fontStyle: "bold" } },
+    margin: { left: marginL, right: marginL, top: BANNER_Y + 4, bottom: 22 },
     theme: "grid",
+    didDrawPage: (data: any) => {
+      if (data.pageNumber > startPage) drawDocHeader(doc, logoDataUrl, marginL, marginR);
+    },
   });
-  const tableEndY = (doc as any).lastAutoTable.finalY;
-  drawGradientRect(doc, marginL, tableStartY, rxBadgeW - 2, tableEndY - tableStartY, NAVY, [13, 58, 138]);
-  doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bolditalic");
-  doc.setFontSize(17);
-  doc.text("Rx", marginL + (rxBadgeW - 2) / 2, tableStartY + (tableEndY - tableStartY) / 2, { align: "center" });
-  doc.setTextColor(20, 20, 20);
-  y = tableEndY + 5;
+  y = (doc as any).lastAutoTable.finalY + 4 * k;
 
+  ensure(8);
   doc.setFont("helvetica", "italic");
-  doc.setFontSize(8.3);
+  doc.setFontSize(8.3 * k);
   doc.setTextColor(100, 116, 139);
   doc.text("Note: Take medicines as advised. Do not stop without consulting the doctor.", marginL, y);
-  y += 6;
+  y += 6 * k;
 
   // ── Investigations ──
-  const investLines = doc.splitTextToSize(form.investigations || "As clinically indicated", fullW - 8);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(BODY);
+  const investLines: string[] = doc.splitTextToSize(form.investigations || "As clinically indicated", fullW - 52);
+  ensure(investLines.length * LH + 5);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(LABEL_SIZE);
+  doc.setFontSize(LABEL);
   doc.setTextColor(10, 37, 88);
   doc.text("Investigations Advised:", marginL, y);
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(BODY_SIZE);
+  doc.setFontSize(BODY);
   doc.setTextColor(30, 30, 30);
   doc.text(investLines, marginL + 48, y);
-  y += investLines.length * LINE_H + 6;
+  y += investLines.length * LH + 4 * k;
 
-  // ── Warning Signs (left) | Advice + Follow-up (right column) ──
+  // ── Warning Signs (left) | Advice + Follow-up (right) ──
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(SMALL);
+  const warnLines: string[][] = WARNING_SIGNS.map((w) => doc.splitTextToSize(`• ${w}`, colW - 10));
+  const warnTotal = warnLines.reduce((a, l) => a + l.length, 0);
+  const warnBoxH = 12 + warnTotal * SLH + 3;
+
   const advicePoints = [...form.adviceChecked, ...(form.adviceCustom.trim() ? [form.adviceCustom.trim()] : [])];
-  const adviceLines = (advicePoints.length ? advicePoints : ["-"]).map((pt) => doc.splitTextToSize(`• ${pt}`, colW - 8));
-  const adviceTotalLines = adviceLines.reduce((a: number, l: string[]) => a + l.length, 0);
-  const adviceBoxH = adviceTotalLines * LINE_H + 11;
+  const adviceLines: string[][] = (advicePoints.length ? advicePoints : ["-"]).map((pt) =>
+    doc.splitTextToSize(`• ${pt}`, colW - 8)
+  );
+  const adviceTotal = adviceLines.reduce((a, l) => a + l.length, 0);
+  const adviceBoxH = 12 + adviceTotal * SLH + 3;
 
-  const followLines = doc.splitTextToSize(`• ${form.followUp || "-"}`, colW - 8);
-  const followBoxH = followLines.length * LINE_H + 11;
+  const followLines: string[] = doc.splitTextToSize(`• ${form.followUp || "-"}`, colW - 8);
+  const followBoxH = 12 + followLines.length * SLH + 3;
 
-  const warnBoxH = 8 + WARNING_SIGNS.length * 4.8 + 4;
-  const rightColH = adviceBoxH + followBoxH + 4;
-  const bottomRowH = Math.max(warnBoxH, rightColH);
+  const bottomRowH = Math.max(warnBoxH, adviceBoxH + followBoxH + 3);
+  ensure(bottomRowH + 3);
 
   // Warning box (left)
   doc.setDrawColor(220, 38, 38);
@@ -306,14 +401,14 @@ export const buildPrescriptionPdf = (form: PrescriptionForm, logoDataUrl: string
   doc.roundedRect(marginL, y, colW, warnBoxH, 2, 2, "FD");
   doc.setTextColor(185, 28, 28);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.8);
-  doc.text("Warning Signs — Seek Immediate Attention", marginL + 4, y + 6.5);
+  doc.setFontSize(9.5 * k);
+  doc.text("Warning Signs - Seek Immediate Attention", marginL + 4, y + 6.5);
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.8);
-  let wy = y + 12.5;
-  WARNING_SIGNS.forEach((w) => {
-    doc.text(`• ${w}`, marginL + 6, wy);
-    wy += 4.8;
+  doc.setFontSize(SMALL);
+  let wy = y + 12;
+  warnLines.forEach((lines) => {
+    doc.text(lines, marginL + 5, wy);
+    wy += lines.length * SLH;
   });
 
   // Advice box (right, top)
@@ -322,49 +417,70 @@ export const buildPrescriptionPdf = (form: PrescriptionForm, logoDataUrl: string
   doc.roundedRect(col2X, y, colW, adviceBoxH, 2, 2, "FD");
   doc.setTextColor(15, 118, 110);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.8);
+  doc.setFontSize(9.5 * k);
   doc.text("Advice", col2X + 4, y + 6.5);
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.8);
+  doc.setFontSize(SMALL);
   doc.setTextColor(30, 30, 30);
-  let advY = y + 12.5;
-  adviceLines.forEach((lines: string[]) => {
+  let advY = y + 12;
+  adviceLines.forEach((lines) => {
     doc.text(lines, col2X + 4, advY);
-    advY += lines.length * LINE_H;
+    advY += lines.length * SLH;
   });
 
   // Follow-up box (right, below advice)
-  const followY = y + adviceBoxH + 4;
+  const followY = y + adviceBoxH + 3;
   doc.setDrawColor(10, 37, 88);
   doc.setFillColor(240, 246, 255);
   doc.roundedRect(col2X, followY, colW, followBoxH, 2, 2, "FD");
   doc.setTextColor(10, 37, 88);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.8);
+  doc.setFontSize(9.5 * k);
   doc.text("Follow-up", col2X + 4, followY + 6.5);
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.8);
+  doc.setFontSize(SMALL);
   doc.setTextColor(30, 30, 30);
-  doc.text(followLines, col2X + 4, followY + 12.5);
+  doc.text(followLines, col2X + 4, followY + 12);
 
-  y += bottomRowH + 8;
+  y += bottomRowH + 4 * k;
 
-  // ── Doctor signature placeholder ──
-  doc.setDrawColor(205, 213, 224);
-  doc.setLineWidth(0.3);
-  doc.line(marginR - 55, y, marginR, y);
+  // ── Doctor name + qualification above the signature line ──
+  const sigName = form.doctorName.trim() || "Doctor at Home";
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(7.8);
-  doc.setTextColor(100, 116, 139);
-  doc.text("(Doctor's Signature)", marginR, y + 5, { align: "right" });
+  doc.setFontSize(8.3 * k);
+  const sigQualLines: string[] = form.doctorQualification.trim()
+    ? doc.splitTextToSize(form.doctorQualification.trim(), 70)
+    : [];
+  ensure(18 * k + 6 + sigQualLines.length * 4);
+  const sigLineY = y + 10 * k;
+  doc.setDrawColor(150, 160, 175);
+  doc.setLineWidth(0.3);
+  doc.line(marginR - 62, sigLineY, marginR, sigLineY);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
+  doc.setFontSize(10 * k);
   doc.setTextColor(10, 37, 88);
-  doc.text("Doctor at Home", marginR, y + 10, { align: "right" });
+  doc.text(sigName, marginR, sigLineY + 4.8 * k, { align: "right" });
+  if (sigQualLines.length) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.3 * k);
+    doc.setTextColor(71, 85, 105);
+    doc.text(sigQualLines, marginR, sigLineY + 4.8 * k + 4.2 * k, { align: "right" });
+  }
 
-  // ── Footer band ──
-  drawDocFooter(doc, pageWidth);
+  // ── Footer on every page ──
+  drawAllFooters(doc);
 
+  return doc;
+};
+
+// Builds the prescription PDF. Tries normal size first; if it spills onto a 2nd page,
+// it shrinks spacing/fonts step by step until everything fits on a single page.
+export const buildPrescriptionPdf = (form: PrescriptionForm, logoDataUrl: string) => {
+  let doc = renderPrescription(form, logoDataUrl, 1);
+  for (const k of [0.95, 0.9, 0.85, 0.8, 0.76, 0.72]) {
+    if (doc.getNumberOfPages() === 1) break;
+    doc = renderPrescription(form, logoDataUrl, k);
+  }
   return doc;
 };
 
@@ -440,12 +556,15 @@ export const PrescriptionModal = ({ form, setForm, onClose, onGenerate, submitti
             <p style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: "#fff", fontFamily: FONT_HEADING }}>Generate Prescription</p>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <button
-              onClick={fillSampleData}
-              style={{ background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.3)", borderRadius: 7, color: "#fff", fontSize: 11.5, fontWeight: 600, padding: "6px 10px", cursor: "pointer" }}
-            >
-              Fill Sample Data
-            </button>
+            {/* Sirf localhost (dev) pe dikhta hai, production site pe nahi */}
+            {import.meta.env.DEV && (
+              <button
+                onClick={fillSampleData}
+                style={{ background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.3)", borderRadius: 7, color: "#fff", fontSize: 11.5, fontWeight: 600, padding: "6px 10px", cursor: "pointer" }}
+              >
+                Fill Sample Data
+              </button>
+            )}
             <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "#fff", padding: 4 }}>
               <X size={20} />
             </button>
@@ -471,6 +590,14 @@ export const PrescriptionModal = ({ form, setForm, onClose, onGenerate, submitti
             <div>
               <label style={labelSt}>Date</label>
               <input type="date" style={inputSt} value={form.date} onChange={(e) => updateField("date", e.target.value)} />
+            </div>
+            <div>
+              <label style={labelSt}>Doctor Name</label>
+              <input style={inputSt} placeholder="e.g. Dr. Mohit Saad" value={form.doctorName} onChange={(e) => updateField("doctorName", e.target.value)} />
+            </div>
+            <div style={{ gridColumn: "1 / -1" }}>
+              <label style={labelSt}>Doctor Qualification</label>
+              <input style={inputSt} placeholder="e.g. MBBS · General Physician" value={form.doctorQualification} onChange={(e) => updateField("doctorQualification", e.target.value)} />
             </div>
           </div>
 

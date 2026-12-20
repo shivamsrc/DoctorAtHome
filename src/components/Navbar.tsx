@@ -1,9 +1,22 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
-  Menu, X, Phone, ChevronRight, ChevronDown, MessageCircle, CalendarDays,
-  Stethoscope, UserRound, Dumbbell, Microscope, LogOut, ShieldCheck,
-  ClipboardList, User, ArrowRight,
+  Menu,
+  X,
+  Phone,
+  Home,
+  ChevronDown,
+  ChevronRight,
+  Stethoscope,
+  UserRound,
+  Dumbbell,
+  Microscope,
+  LogOut,
+  ShieldCheck,
+  ClipboardList,
+  User,
+  ArrowUpRight,
+  CalendarPlus,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import type { Session } from "@supabase/supabase-js";
@@ -13,30 +26,58 @@ import logo from "../assets/doctor-home-logo-cropped.png";
 const SESSION_KEY = "dah_patient_session_token";
 const PHONE_TEL = "tel:+919203634407";
 const PHONE_DISPLAY = "+91 92036 34407";
-const WHATSAPP_URL = "https://wa.me/919203634407";
 
-type NavUser = { id?: string; email?: string; name?: string; otp?: boolean };
+type NavUser = {
+  id?: string;
+  email?: string;
+  name?: string;
+  avatar?: string;
+  otp?: boolean;
+};
 
-// Main links. `menu: true` renders the Services dropdown on desktop.
-const mainLinks: { to: string; label: string; menu?: boolean }[] = [
+const mainLinks = [
   { to: "/", label: "Home" },
   { to: "/services", label: "Services", menu: true },
   { to: "/doctors", label: "Doctors" },
   { to: "/about", label: "About Us" },
-  { to: "/work-with-us", label: "Work With Us" },
   { to: "/contact", label: "Contact" },
 ];
-// TODO: if the Services page has section ids, point each `to` at them (e.g. "/services#elder-care").
+
 const serviceMenu = [
-  { to: "/services", label: "Doctor Home Visit", desc: "Consultation & treatment at home",  icon: Stethoscope, accent: "#2563eb", iconBg: "rgba(59,130,246,0.1)" },
-  { to: "/services", label: "Elder Care",        desc: "Regular monitoring for seniors",    icon: UserRound,   accent: "#7c3aed", iconBg: "rgba(139,92,246,0.1)" },
-  { to: "/services", label: "Physiotherapy",     desc: "Recovery and pain relief sessions", icon: Dumbbell,    accent: "#ea580c", iconBg: "rgba(249,115,22,0.1)" },
-  { to: "/services", label: "Lab Tests at Home", desc: "Sample collection at your door",    icon: Microscope,  accent: "#0d9488", iconBg: "rgba(20,184,166,0.1)" },
+  {
+    to: "/services",
+    label: "Doctor Home Visit",
+    desc: "Medical consultation at home",
+    icon: Stethoscope,
+    color: "#2563EB",
+    bg: "#EFF6FF",
+  },
+  {
+    to: "/services",
+    label: "Elder Care",
+    desc: "Personalised care for seniors",
+    icon: UserRound,
+    color: "#7C3AED",
+    bg: "#F5F3FF",
+  },
+  {
+    to: "/services",
+    label: "Physiotherapy",
+    desc: "Recovery and rehabilitation",
+    icon: Dumbbell,
+    color: "#EA580C",
+    bg: "#FFF7ED",
+  },
+  {
+    to: "/services",
+    label: "Lab Tests at Home",
+    desc: "Diagnostic collection at home",
+    icon: Microscope,
+    color: "#0D9488",
+    bg: "#F0FDFA",
+  },
 ];
 
-// Admin is decided on the server (Supabase), never from the client.
-// Assumes a `user_roles` table with (user_id, role). Fails closed: any error/missing table = not admin.
-// TODO: adjust table/column names if your project identifies admins differently.
 const checkIsAdmin = async (userId: string): Promise<boolean> => {
   try {
     const { data, error } = await (supabase as any)
@@ -45,6 +86,22 @@ const checkIsAdmin = async (userId: string): Promise<boolean> => {
       .eq("user_id", userId)
       .eq("role", "admin")
       .maybeSingle();
+
+    return !error && !!data;
+  } catch {
+    return false;
+  }
+};
+
+const checkIsDoctor = async (userId: string): Promise<boolean> => {
+  try {
+    const { data, error } = await (supabase as any)
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId)
+      .eq("role", "doctor")
+      .maybeSingle();
+
     return !error && !!data;
   } catch {
     return false;
@@ -52,10 +109,12 @@ const checkIsAdmin = async (userId: string): Promise<boolean> => {
 };
 
 const isActivePath = (pathname: string, to: string) =>
-  to === "/" ? pathname === "/" : pathname === to || pathname.startsWith(`${to}/`);
+  to === "/"
+    ? pathname === "/"
+    : pathname === to || pathname.startsWith(`${to}/`);
 
 const focusRing =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14B8A6]/60";
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14B8A6] focus-visible:ring-offset-2";
 
 const Navbar = () => {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -64,69 +123,126 @@ const Navbar = () => {
   const [scrolled, setScrolled] = useState(false);
   const [user, setUser] = useState<NavUser | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isDoctor, setIsDoctor] = useState(false);
   const [authReady, setAuthReady] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
 
   const servicesRef = useRef<HTMLDivElement | null>(null);
   const accountRef = useRef<HTMLDivElement | null>(null);
-  const adminCache = useRef<{ id: string; value: boolean } | null>(null);
+  const mobileAccountRef = useRef<HTMLDivElement | null>(null);
+
+  const roleCache = useRef<{
+    id: string;
+    admin: boolean;
+    doctor: boolean;
+  } | null>(null);
 
   const location = useLocation();
   const navigate = useNavigate();
 
-  /* ── scroll shadow ── */
+  // Scroll shadow
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 10);
+
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
+
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  /* ── auth: Supabase session (Google/email) OR OTP localStorage token ── */
+  // Mobile bottom navigation space
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 1023px)");
+
+    const updatePadding = () => {
+      document.body.style.paddingBottom = media.matches
+        ? "calc(76px + env(safe-area-inset-bottom))"
+        : "";
+    };
+
+    updatePadding();
+    media.addEventListener("change", updatePadding);
+
+    return () => {
+      media.removeEventListener("change", updatePadding);
+      document.body.style.paddingBottom = "";
+    };
+  }, []);
+
+  // Authentication and roles
   const applySession = useCallback(async (session: Session | null) => {
     const otpToken = localStorage.getItem(SESSION_KEY);
 
     if (session?.user) {
       const u = session.user;
+
       setUser({
         id: u.id,
         email: u.email ?? undefined,
-        name: (u.user_metadata?.full_name as string) || (u.user_metadata?.name as string) || undefined,
+        name:
+          (u.user_metadata?.full_name as string) ||
+          (u.user_metadata?.name as string) ||
+          undefined,
+        avatar:
+          (u.user_metadata?.avatar_url as string) ||
+          (u.user_metadata?.picture as string) ||
+          undefined,
       });
-      if (adminCache.current?.id === u.id) {
-        setIsAdmin(adminCache.current.value);
+      setAvatarFailed(false);
+
+      if (roleCache.current?.id === u.id) {
+        setIsAdmin(roleCache.current.admin);
+        setIsDoctor(roleCache.current.doctor);
       } else {
-        const value = await checkIsAdmin(u.id);
-        adminCache.current = { id: u.id, value };
-        setIsAdmin(value);
+        const [admin, doctor] = await Promise.all([
+          checkIsAdmin(u.id),
+          checkIsDoctor(u.id),
+        ]);
+
+        roleCache.current = {
+          id: u.id,
+          admin,
+          doctor,
+        };
+
+        setIsAdmin(admin);
+        setIsDoctor(doctor);
       }
     } else if (otpToken) {
       setUser({ otp: true });
       setIsAdmin(false);
+      setIsDoctor(false);
     } else {
       setUser(null);
       setIsAdmin(false);
-      adminCache.current = null;
+      setIsDoctor(false);
+      roleCache.current = null;
     }
+
     setAuthReady(true);
   }, []);
 
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      // defer: don't await Supabase calls directly inside this callback
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
       setTimeout(() => applySession(session), 0);
     });
+
     return () => subscription.unsubscribe();
   }, [applySession]);
 
-  // Re-check on every route change (covers the OTP login redirect) and close menus
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => applySession(session));
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      applySession(session);
+    });
+
     setMobileOpen(false);
     setServicesOpen(false);
     setAccountOpen(false);
   }, [location.pathname, applySession]);
 
-  /* ── Escape + click outside ── */
+  // Close menus on Escape and outside click
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -135,367 +251,623 @@ const Navbar = () => {
         setAccountOpen(false);
       }
     };
+
     const onClick = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (servicesRef.current && !servicesRef.current.contains(t)) setServicesOpen(false);
-      if (accountRef.current && !accountRef.current.contains(t)) setAccountOpen(false);
+      const target = e.target as Node;
+
+      if (servicesRef.current && !servicesRef.current.contains(target)) {
+        setServicesOpen(false);
+      }
+
+      const insideDesktopAccount =
+        !!accountRef.current && accountRef.current.contains(target);
+      const insideMobileAccount =
+        !!mobileAccountRef.current &&
+        mobileAccountRef.current.contains(target);
+
+      if (!insideDesktopAccount && !insideMobileAccount) {
+        setAccountOpen(false);
+      }
     };
+
     document.addEventListener("keydown", onKey);
     document.addEventListener("mousedown", onClick);
+
     return () => {
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("mousedown", onClick);
     };
   }, []);
 
+  // Logout
   const logout = async () => {
     await supabase.auth.signOut();
+
     localStorage.removeItem(SESSION_KEY);
-    adminCache.current = null;
+    roleCache.current = null;
+
     setUser(null);
     setIsAdmin(false);
+    setIsDoctor(false);
     setAccountOpen(false);
     setMobileOpen(false);
+
     navigate("/");
   };
 
-  const initial = (user?.name || user?.email || "").charAt(0).toUpperCase();
+  const initial = (user?.name || user?.email || "")
+    .charAt(0)
+    .toUpperCase();
+
   const accountLabel = user?.name || user?.email || "Patient account";
 
+  const showAvatar = !!user?.avatar && !avatarFailed;
+
   return (
-    <header
-      className={`sticky top-0 z-50 bg-white/95 backdrop-blur-xl border-b border-slate-100 transition-shadow duration-300 ${
-        scrolled ? "shadow-[0_4px_24px_rgba(10,37,88,0.10)]" : "shadow-none"
-      }`}
-    >
-      <div className="w-full max-w-screen-xl mx-auto flex items-center justify-between h-[76px] px-4 xl:px-6">
-
-        {/* Logo */}
-        <Link to="/" className={`flex items-center flex-shrink-0 rounded-lg ${focusRing}`}>
-          <img
-            src={logo}
-            alt="Doctor At Home Bhopal"
-            className="h-14 md:h-16 w-auto object-contain"
-          />
-        </Link>
-
-        {/* Desktop nav */}
-        <nav className="hidden lg:flex items-center gap-1" aria-label="Main">
-          {mainLinks.map((link) => {
-            const active = isActivePath(location.pathname, link.to);
-            const linkClass = `group relative px-3.5 py-2 text-sm font-semibold whitespace-nowrap rounded-md transition-colors ${
-              active ? "text-[#0A2558]" : "text-slate-600 hover:text-[#0A2558]"
-            } ${focusRing}`;
-            const underline = (
-              <span
-                className={`absolute left-3.5 right-3.5 -bottom-0.5 h-0.5 rounded-full bg-[#14B8A6] origin-left transition-transform duration-200 ${
-                  active ? "scale-x-100" : "scale-x-0 group-hover:scale-x-100"
-                }`}
+    <>
+      <header
+        className={`sticky top-0 z-50 w-full bg-white border-b border-slate-200/80 transition-all duration-300 ${
+          scrolled
+            ? "shadow-[0_5px_24px_rgba(10,37,88,0.08)]"
+            : ""
+        }`}
+      >
+        {/* DESKTOP NAVBAR */}
+        <div className="hidden lg:block max-w-[1440px] mx-auto px-6 lg:px-10 xl:px-14">
+          <div className="h-[78px] flex items-center justify-between gap-5">
+            <Link
+              to="/"
+              aria-label="Doctor At Home home"
+              className={`flex-shrink-0 ${focusRing} rounded-lg`}
+            >
+              <img
+                src={logo}
+                alt="Doctor At Home Bhopal"
+                className="h-[62px] w-auto object-contain"
               />
-            );
+            </Link>
 
-            if (!link.menu) {
-              return (
-                <Link key={link.to} to={link.to} className={linkClass} aria-current={active ? "page" : undefined}>
-                  {link.label}
-                  {underline}
-                </Link>
-              );
-            }
+            <nav className="flex items-center justify-center gap-2">
+              {mainLinks.map((link) => {
+                const active = isActivePath(
+                  location.pathname,
+                  link.to
+                );
 
-            return (
-              <div
-                key={link.to}
-                ref={servicesRef}
-                className="relative"
-                onMouseEnter={() => setServicesOpen(true)}
-                onMouseLeave={() => setServicesOpen(false)}
-                onFocus={() => setServicesOpen(true)}
-                onBlur={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node)) setServicesOpen(false);
-                }}
+                const linkClass = `relative group flex items-center gap-1.5 px-3 xl:px-4 py-3 text-[13px] xl:text-sm font-medium tracking-[-0.01em] whitespace-nowrap transition-colors duration-200 ${
+                  active
+                    ? "text-[#0A2558]"
+                    : "text-slate-600 hover:text-[#0A2558]"
+                } ${focusRing} rounded-lg`;
+
+                if (!link.menu) {
+                  return (
+                    <Link
+                      key={link.to}
+                      to={link.to}
+                      className={linkClass}
+                      aria-current={active ? "page" : undefined}
+                    >
+                      {link.label}
+                      <span
+                        className={`absolute bottom-1 left-4 right-4 h-[2px] rounded-full bg-[#14B8A6] transition-transform duration-200 ${
+                          active
+                            ? "scale-x-100"
+                            : "scale-x-0 group-hover:scale-x-100"
+                        }`}
+                      />
+                    </Link>
+                  );
+                }
+
+                return (
+                  <div
+                    key={link.to}
+                    ref={servicesRef}
+                    className="relative"
+                    onMouseEnter={() => setServicesOpen(true)}
+                    onMouseLeave={() => setServicesOpen(false)}
+                    onFocus={() => setServicesOpen(true)}
+                    onBlur={(e) => {
+                      if (
+                        !e.currentTarget.contains(
+                          e.relatedTarget as Node
+                        )
+                      ) {
+                        setServicesOpen(false);
+                      }
+                    }}
+                  >
+                    <Link
+                      to={link.to}
+                      className={linkClass}
+                      aria-haspopup="true"
+                      aria-expanded={servicesOpen}
+                      aria-current={active ? "page" : undefined}
+                    >
+                      Services
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                          servicesOpen ? "rotate-180" : ""
+                        }`}
+                      />
+                      <span
+                        className={`absolute bottom-1 left-4 right-4 h-[2px] rounded-full bg-[#14B8A6] transition-transform duration-200 ${
+                          active
+                            ? "scale-x-100"
+                            : "scale-x-0 group-hover:scale-x-100"
+                        }`}
+                      />
+                    </Link>
+
+                    <AnimatePresence>
+                      {servicesOpen && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: 10 }}
+                          transition={{ duration: 0.18 }}
+                          className="absolute top-full left-0 pt-4 w-[365px] z-50"
+                        >
+                          <div className="bg-white rounded-2xl border border-slate-200/80 p-3 shadow-[0_20px_60px_rgba(10,37,88,0.13)]">
+                            <div className="px-3 pt-2 pb-3">
+                              <p className="text-[10px] uppercase tracking-[0.16em] font-bold text-slate-400">
+                                Healthcare at your doorstep
+                              </p>
+                              <p className="text-sm font-bold text-[#0A2558] mt-1">
+                                Explore our services
+                              </p>
+                            </div>
+
+                            {serviceMenu.map((service) => (
+                              <Link
+                                key={service.label}
+                                to={service.to}
+                                onClick={() => setServicesOpen(false)}
+                                className={`flex items-center gap-3 p-3 rounded-xl hover:bg-slate-50 transition-colors ${focusRing}`}
+                              >
+                                <span
+                                  className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0"
+                                  style={{ background: service.bg }}
+                                >
+                                  <service.icon
+                                    className="w-5 h-5"
+                                    style={{ color: service.color }}
+                                  />
+                                </span>
+
+                                <span className="flex-1 min-w-0">
+                                  <span className="block text-[13px] font-bold text-[#0A2558]">
+                                    {service.label}
+                                  </span>
+                                  <span className="block text-xs text-slate-500 mt-1">
+                                    {service.desc}
+                                  </span>
+                                </span>
+
+                                <ChevronRight className="w-4 h-4 text-slate-300" />
+                              </Link>
+                            ))}
+
+                            <Link
+                              to="/services"
+                              onClick={() => setServicesOpen(false)}
+                              className="mt-2 flex items-center justify-between px-4 py-3 rounded-xl bg-[#F0FAF9] text-[#0A807B] text-[13px] font-bold hover:bg-[#E5F6F4] transition-colors"
+                            >
+                              View all services
+                              <ArrowUpRight className="w-4 h-4" />
+                            </Link>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                );
+              })}
+            </nav>
+
+            {/* Desktop Actions */}
+            <div className="flex items-center gap-5 flex-shrink-0">
+              <a
+                href={PHONE_TEL}
+                aria-label={`Emergency call ${PHONE_DISPLAY}`}
+                className={`flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#D93636] hover:bg-[#BD2929] text-white text-[13px] font-bold shadow-sm hover:shadow-md transition-all duration-200 active:scale-[0.97] ${focusRing}`}
               >
-                <Link
-                  to={link.to}
-                  className={`${linkClass} inline-flex items-center gap-1`}
-                  aria-haspopup="true"
-                  aria-expanded={servicesOpen}
-                  aria-current={active ? "page" : undefined}
+                <Phone className="w-4 h-4" />
+                Emergency
+              </a>
+
+              {!authReady ? (
+                <span className="w-8 h-8" aria-hidden />
+              ) : user ? (
+                <div ref={accountRef} className="relative">
+                  <button
+                    onClick={() => setAccountOpen((o) => !o)}
+                    aria-haspopup="menu"
+                    aria-expanded={accountOpen}
+                    aria-label="Account menu"
+                    className={`flex items-center gap-2 rounded-full p-1 hover:bg-slate-50 transition-colors ${focusRing}`}
+                  >
+                    {showAvatar ? (
+                      <img
+                        src={user.avatar}
+                        alt={accountLabel}
+                        referrerPolicy="no-referrer"
+                        onError={() => setAvatarFailed(true)}
+                        className="w-9 h-9 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span
+                        className="w-9 h-9 rounded-full flex items-center justify-center text-white text-sm font-bold"
+                        style={{
+                          background:
+                            "linear-gradient(135deg,#0A2558,#14B8A6)",
+                        }}
+                      >
+                        {initial || <User className="w-4 h-4" />}
+                      </span>
+                    )}
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-slate-500 transition-transform ${
+                        accountOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+
+                  <AnimatePresence>
+                    {accountOpen && (
+                      <motion.div
+                        role="menu"
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: 8 }}
+                        transition={{ duration: 0.15 }}
+                        className="absolute right-0 top-full mt-3 w-64 bg-white rounded-2xl border border-slate-200 p-2 shadow-[0_20px_50px_rgba(10,37,88,0.14)]"
+                      >
+                        <div className="px-3 py-3 border-b border-slate-100 mb-1">
+                          <p className="text-[11px] text-slate-400">
+                            Signed in as
+                          </p>
+                          <p className="text-sm font-bold text-[#0A2558] truncate mt-1">
+                            {accountLabel}
+                          </p>
+                        </div>
+
+                        <Link
+                          to="/my-appointments"
+                          role="menuitem"
+                          className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 ${focusRing}`}
+                        >
+                          <ClipboardList className="w-4 h-4 text-[#14B8A6]" />
+                          My Appointments
+                        </Link>
+
+                        {isDoctor && (
+                          <Link
+                            to="/doctor/dashboard"
+                            role="menuitem"
+                            className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 ${focusRing}`}
+                          >
+                            <Stethoscope className="w-4 h-4 text-[#14B8A6]" />
+                            Doctor Dashboard
+                          </Link>
+                        )}
+
+                        {isAdmin && (
+                          <Link
+                            to="/admin"
+                            role="menuitem"
+                            className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 ${focusRing}`}
+                          >
+                            <ShieldCheck className="w-4 h-4 text-[#0A2558]" />
+                            Admin Panel
+                          </Link>
+                        )}
+
+                        <div className="h-px bg-slate-100 my-1" />
+
+                        <button
+                          onClick={logout}
+                          role="menuitem"
+                          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-red-600 hover:bg-red-50 ${focusRing}`}
+                        >
+                          <LogOut className="w-4 h-4" />
+                          Sign Out
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              ) : (
+                <>
+                  <Link
+                    to="/my-appointments"
+                    className={`flex items-center gap-2 text-[13px] font-semibold text-[#0A2558] hover:text-[#14B8A6] whitespace-nowrap transition-colors ${focusRing}`}
+                  >
+                    <ClipboardList className="w-[17px] h-[17px] text-[#14B8A6]" />
+                    My Appointments
+                  </Link>
+
+                  <Link
+                    to="/login"
+                    className={`px-4 py-2.5 rounded-lg border border-[#0A2558]/15 text-[13px] font-bold text-[#0A2558] hover:bg-[#0A2558] hover:text-white transition-all duration-200 whitespace-nowrap ${focusRing}`}
+                  >
+                    Sign In
+                  </Link>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* MOBILE TOP HEADER */}
+        <div className="lg:hidden min-h-[68px] px-3 sm:px-4 flex items-center justify-between gap-2">
+          <Link
+            to="/"
+            aria-label="Doctor At Home home"
+            className="rounded-lg flex-shrink-0"
+          >
+            <img
+              src={logo}
+              alt="Doctor At Home"
+              className="h-11 w-auto object-contain"
+            />
+          </Link>
+
+          <div className="flex items-center gap-2">
+            <a
+              href={PHONE_TEL}
+              aria-label="Emergency call"
+              className="w-11 h-11 rounded-full bg-[#D93636] text-white flex items-center justify-center shadow-md hover:bg-[#BD2929] active:scale-95 transition-all"
+            >
+              <Phone size={19} />
+            </a>
+
+            {!authReady ? (
+              <span className="w-10 h-10" />
+            ) : user ? (
+              <div ref={mobileAccountRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setAccountOpen((o) => !o)}
+                  aria-haspopup="menu"
+                  aria-expanded={accountOpen}
+                  aria-label="Account menu"
+                  className={`w-10 h-10 flex items-center justify-center overflow-hidden text-[#0A2558] ${
+                    showAvatar
+                      ? "rounded-full"
+                      : "rounded-lg bg-[#F0FAF9]"
+                  }`}
                 >
-                  {link.label}
-                  <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${servicesOpen ? "rotate-180" : ""}`} />
-                  {underline}
-                </Link>
+                  {showAvatar ? (
+                    <img
+                      src={user.avatar}
+                      alt={accountLabel}
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarFailed(true)}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <User size={19} />
+                  )}
+                </button>
 
                 <AnimatePresence>
-                  {servicesOpen && (
+                  {accountOpen && (
                     <motion.div
-                      initial={{ opacity: 0, y: -6 }}
+                      role="menu"
+                      initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
+                      exit={{ opacity: 0, y: 8 }}
                       transition={{ duration: 0.15 }}
-                      className="absolute left-0 top-full pt-2 w-[340px] z-50"
+                      className="absolute right-0 top-full mt-3 w-64 bg-white rounded-2xl border border-slate-200 p-2 shadow-[0_20px_50px_rgba(10,37,88,0.14)]"
                     >
-                      <div className="bg-white rounded-2xl border border-slate-100 p-2 shadow-[0_20px_50px_rgba(10,37,88,0.16)]">
-                        {serviceMenu.map((s) => (
-                          <Link
-                            key={s.label}
-                            to={s.to}
-                            onClick={() => setServicesOpen(false)}
-                            className={`flex items-center gap-3 p-2.5 rounded-xl hover:bg-slate-50 transition-colors ${focusRing}`}
-                          >
-                            <span
-                              className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-                              style={{ background: s.iconBg }}
-                            >
-                              <s.icon className="h-5 w-5" style={{ color: s.accent }} />
-                            </span>
-                            <span className="leading-tight">
-                              <span className="block text-sm font-bold text-[#0A2558]">{s.label}</span>
-                              <span className="block text-xs text-slate-500 mt-0.5">{s.desc}</span>
-                            </span>
-                          </Link>
-                        ))}
-                        <Link
-                          to="/services"
-                          onClick={() => setServicesOpen(false)}
-                          className={`mt-1 flex items-center justify-between px-3 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-sm font-bold text-[#0A2558] transition-colors ${focusRing}`}
-                        >
-                          View all services
-                          <ArrowRight className="h-4 w-4 text-[#14B8A6]" />
-                        </Link>
+                      <div className="px-3 py-3 border-b border-slate-100 mb-1">
+                        <p className="text-[11px] text-slate-400">
+                          Signed in as
+                        </p>
+                        <p className="text-sm font-bold text-[#0A2558] truncate mt-1">
+                          {accountLabel}
+                        </p>
                       </div>
+
+                      {isDoctor && (
+                        <Link
+                          to="/doctor/dashboard"
+                          role="menuitem"
+                          onClick={() => setAccountOpen(false)}
+                          className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Stethoscope className="w-4 h-4 text-[#14B8A6]" />
+                          Doctor Dashboard
+                        </Link>
+                      )}
+
+                      {isAdmin && (
+                        <Link
+                          to="/admin"
+                          role="menuitem"
+                          onClick={() => setAccountOpen(false)}
+                          className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <ShieldCheck className="w-4 h-4 text-[#0A2558]" />
+                          Admin Panel
+                        </Link>
+                      )}
+
+                      {(isDoctor || isAdmin) && (
+                        <div className="h-px bg-slate-100 my-1" />
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={logout}
+                        role="menuitem"
+                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-red-600 hover:bg-red-50"
+                      >
+                        <LogOut className="w-4 h-4" />
+                        Sign Out
+                      </button>
                     </motion.div>
                   )}
                 </AnimatePresence>
               </div>
-            );
-          })}
-        </nav>
+            ) : (
+              <Link
+                to="/login"
+                className="px-3 py-2.5 rounded-lg bg-[#0A2558] text-white text-xs sm:text-sm font-semibold whitespace-nowrap"
+              >
+                Sign In
+              </Link>
+            )}
+          </div>
+        </div>
+      </header>
 
-        {/* Desktop right */}
-        <div className="hidden lg:flex items-center gap-3 flex-shrink-0">
-          <a
-            href={PHONE_TEL}
-            aria-label={`Call emergency ${PHONE_DISPLAY}`}
-            className={`inline-flex items-center gap-1.5 text-sm font-bold text-white px-4 py-2.5 rounded-full whitespace-nowrap bg-gradient-to-r from-red-600 to-red-500 shadow-md shadow-red-200 transition-all duration-200 hover:from-red-700 hover:to-red-600 hover:scale-[1.03] active:scale-95 ${focusRing}`}
+      {/* MOBILE BOTTOM NAVIGATION */}
+      <nav
+        aria-label="Mobile navigation"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-[60] bg-white border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="h-[68px] grid grid-cols-5 items-center px-2">
+          <Link
+            to="/"
+            aria-current={
+              isActivePath(location.pathname, "/") ? "page" : undefined
+            }
+            className={`flex flex-col items-center justify-center gap-1 ${
+              isActivePath(location.pathname, "/")
+                ? "text-[#0D9488]"
+                : "text-slate-500"
+            }`}
           >
-            <Phone className="h-4 w-4" />
-            Emergency
-          </a>
+            <Home size={21} />
+            <span className="text-[10px] font-semibold">Home</span>
+          </Link>
+
+          <Link
+            to="/services"
+            aria-current={
+              isActivePath(location.pathname, "/services")
+                ? "page"
+                : undefined
+            }
+            className={`flex flex-col items-center justify-center gap-1 ${
+              isActivePath(location.pathname, "/services")
+                ? "text-[#0D9488]"
+                : "text-slate-500"
+            }`}
+          >
+            <Stethoscope size={21} />
+            <span className="text-[10px] font-semibold">Services</span>
+          </Link>
 
           <Link
             to="/appointment"
-            className={`inline-flex items-center gap-2 text-sm font-bold text-white px-5 py-2.5 rounded-full whitespace-nowrap transition-all duration-200 hover:scale-[1.03] active:scale-95 ${focusRing}`}
-            style={{
-              background: "linear-gradient(135deg, #0EA5E9 0%, #14B8A6 100%)",
-              boxShadow: "0 6px 20px rgba(14,165,233,0.35)",
-            }}
+            aria-current={
+              isActivePath(location.pathname, "/appointment")
+                ? "page"
+                : undefined
+            }
+            className="flex flex-col items-center justify-center -mt-5"
           >
-            <CalendarDays className="h-4 w-4" />
-            Book Appointment
+            <span className="w-[56px] h-[56px] rounded-full bg-[#0A2558] border-[5px] border-white shadow-lg flex items-center justify-center text-white">
+              <CalendarPlus size={23} />
+            </span>
+            <span className="text-[10px] font-bold text-[#0A2558] mt-0.5">
+              Book Now
+            </span>
           </Link>
 
-          {/* Account */}
-          {!authReady ? (
-            <span className="w-[76px] h-9" aria-hidden />
-          ) : user ? (
-            <div ref={accountRef} className="relative">
-              <button
-                onClick={() => setAccountOpen((o) => !o)}
-                aria-haspopup="menu"
-                aria-expanded={accountOpen}
-                aria-label="Account menu"
-                className={`flex items-center gap-1 rounded-full pl-1 pr-2 py-1 hover:bg-slate-50 transition-colors ${focusRing}`}
-              >
-                <span
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold"
-                  style={{ background: "linear-gradient(135deg, #0A2558, #14B8A6)" }}
-                >
-                  {initial || <User className="h-4 w-4" />}
-                </span>
-                <ChevronDown className={`h-3.5 w-3.5 text-slate-500 transition-transform duration-200 ${accountOpen ? "rotate-180" : ""}`} />
-              </button>
-
-              <AnimatePresence>
-                {accountOpen && (
-                  <motion.div
-                    role="menu"
-                    initial={{ opacity: 0, y: -6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.15 }}
-                    className="absolute right-0 top-full mt-2 w-64 bg-white rounded-2xl border border-slate-100 p-2 shadow-[0_20px_50px_rgba(10,37,88,0.16)]"
-                  >
-                    <div className="px-3 py-2.5 border-b border-slate-100 mb-1">
-                      <p className="text-xs text-slate-400">Signed in as</p>
-                      <p className="text-sm font-bold text-[#0A2558] truncate">{accountLabel}</p>
-                    </div>
-                    <Link
-                      to="/my-appointments"
-                      role="menuitem"
-                      className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0A2558] transition-colors ${focusRing}`}
-                    >
-                      <ClipboardList className="h-4 w-4 text-[#14B8A6]" />
-                      My Appointments
-                    </Link>
-                    {isAdmin && (
-                      <Link
-                        to="/admin"
-                        role="menuitem"
-                        className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0A2558] transition-colors ${focusRing}`}
-                      >
-                        <ShieldCheck className="h-4 w-4 text-[#0A2558]" />
-                        Admin Panel
-                      </Link>
-                    )}
-                    <button
-                      onClick={logout}
-                      role="menuitem"
-                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-red-50 hover:text-red-600 transition-colors ${focusRing}`}
-                    >
-                      <LogOut className="h-4 w-4" />
-                      Sign Out
-                    </button>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-          ) : (
-            <Link
-              to="/login"
-              className={`text-sm font-semibold text-[#0A2558] px-3 py-2 rounded-full hover:bg-slate-50 transition-colors whitespace-nowrap ${focusRing}`}
-            >
-              Sign In
-            </Link>
-          )}
-        </div>
-
-        {/* Mobile right */}
-        <div className="lg:hidden flex items-center gap-2">
-          <a
-            href={PHONE_TEL}
-            aria-label="Call emergency"
-            className={`flex items-center justify-center w-9 h-9 bg-gradient-to-r from-red-600 to-red-500 text-white rounded-full shadow-md shadow-red-200 active:scale-95 transition-transform ${focusRing}`}
+          <Link
+            to="/my-appointments"
+            aria-current={
+              isActivePath(location.pathname, "/my-appointments")
+                ? "page"
+                : undefined
+            }
+            className={`flex flex-col items-center justify-center gap-1 ${
+              isActivePath(location.pathname, "/my-appointments")
+                ? "text-[#0D9488]"
+                : "text-slate-500"
+            }`}
           >
-            <Phone className="h-4 w-4" />
-          </a>
+            <ClipboardList size={21} />
+            <span className="text-[10px] font-semibold">Bookings</span>
+          </Link>
+
           <button
+            type="button"
             onClick={() => setMobileOpen((o) => !o)}
-            className={`flex items-center justify-center w-9 h-9 rounded-full hover:bg-slate-100 transition-colors ${focusRing}`}
-            aria-label={mobileOpen ? "Close menu" : "Open menu"}
             aria-expanded={mobileOpen}
-            aria-controls="mobile-menu"
+            aria-label="More navigation options"
+            className={`flex flex-col items-center justify-center gap-1 ${
+              mobileOpen ? "text-[#0D9488]" : "text-slate-500"
+            }`}
           >
-            <AnimatePresence mode="wait" initial={false}>
-              {mobileOpen ? (
-                <motion.div key="close" initial={{ rotate: -90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} exit={{ rotate: 90, opacity: 0 }} transition={{ duration: 0.15 }}>
-                  <X className="h-5 w-5 text-slate-700" />
-                </motion.div>
-              ) : (
-                <motion.div key="menu" initial={{ rotate: 90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} exit={{ rotate: -90, opacity: 0 }} transition={{ duration: 0.15 }}>
-                  <Menu className="h-5 w-5 text-slate-700" />
-                </motion.div>
-              )}
-            </AnimatePresence>
+            {mobileOpen ? <X size={21} /> : <Menu size={21} />}
+            <span className="text-[10px] font-semibold">More</span>
           </button>
         </div>
-      </div>
+      </nav>
 
-      {/* ── Mobile menu ── */}
+      {/* MOBILE MORE MENU */}
       <AnimatePresence>
         {mobileOpen && (
-          <motion.div
-            id="mobile-menu"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.25, ease: "easeInOut" }}
-            className="lg:hidden overflow-hidden border-t border-slate-100 bg-white"
-          >
-            <nav className="flex flex-col p-4 gap-1 max-h-[calc(100vh-76px)] overflow-y-auto" aria-label="Mobile">
-              {(user ? [...mainLinks, { to: "/my-appointments", label: "My Appointments" }] : mainLinks).map((link, i) => {
-                const active = isActivePath(location.pathname, link.to);
-                return (
-                  <motion.div key={link.to} initial={{ x: -16, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ delay: i * 0.04 }}>
-                    <Link
-                      to={link.to}
-                      aria-current={active ? "page" : undefined}
-                      className={`flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition-colors ${
-                        active
-                          ? "bg-gradient-to-r from-[#0A2558] to-[#14B8A6] text-white shadow-sm"
-                          : "text-slate-700 hover:bg-slate-50 hover:text-[#0A2558]"
-                      }`}
-                    >
-                      {link.label}
-                      {active && <ChevronRight className="h-4 w-4 opacity-70" />}
-                    </Link>
-                  </motion.div>
-                );
-              })}
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setMobileOpen(false)}
+              className="lg:hidden fixed inset-0 z-[65] bg-slate-900/30"
+            />
 
-              <div className="my-2 border-t border-slate-100" />
-
-              <Link
-                to="/appointment"
-                className="flex items-center justify-center gap-2 py-3.5 rounded-xl text-sm font-bold text-white"
-                style={{ background: "linear-gradient(135deg, #0EA5E9 0%, #14B8A6 100%)", boxShadow: "0 6px 20px rgba(14,165,233,0.3)" }}
-              >
-                <CalendarDays className="h-4 w-4" />
-                Book Appointment
-              </Link>
-
-              <div className="grid grid-cols-2 gap-2 mt-1">
-                <a
-                  href={PHONE_TEL}
-                  className="flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-red-600 to-red-500"
-                >
-                  <Phone className="h-4 w-4" />
-                  Emergency
-                </a>
-                <a
-                  href={WHATSAPP_URL} target="_blank" rel="noopener noreferrer"
-                  className="flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-bold border"
-                  style={{ color: "#0A2558", borderColor: "rgba(10,37,88,0.15)" }}
-                >
-                  <MessageCircle className="h-4 w-4" style={{ color: "#25D366" }} />
-                  WhatsApp
-                </a>
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 20 }}
+              transition={{ duration: 0.2 }}
+              className="lg:hidden fixed bottom-[76px] left-3 right-3 z-[70] bg-white rounded-2xl shadow-2xl border border-slate-100 p-3"
+            >
+              <div className="px-3 py-3 border-b border-slate-100 mb-2">
+                <p className="font-bold text-[#0A2558]">Explore</p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Doctor At Home · Bhopal
+                </p>
               </div>
 
-              {authReady && (
-                user ? (
-                  <button
-                    onClick={logout}
-                    className="mt-1 flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-colors"
-                  >
-                    <LogOut className="h-4 w-4" />
-                    Sign Out
-                  </button>
-                ) : (
-                  <Link
-                    to="/login"
-                    className="mt-1 flex items-center justify-center py-3 rounded-xl text-sm font-semibold text-[#0A2558] border-2 border-[#0A2558]/15 hover:bg-slate-50 transition-colors"
-                  >
-                    Sign In
-                  </Link>
-                )
-              )}
+              <Link
+                to="/doctors"
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center gap-3 px-3 py-3 rounded-xl text-slate-700 hover:bg-slate-50"
+              >
+                <Stethoscope size={19} />
+                <span className="text-sm font-medium">Our Doctors</span>
+              </Link>
 
-              {isAdmin && (
-                <Link
-                  to="/admin"
-                  className="flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-semibold text-[#0A2558] hover:bg-slate-50 transition-colors"
-                >
-                  <ShieldCheck className="h-4 w-4" />
-                  Admin Panel
-                </Link>
-              )}
-            </nav>
-          </motion.div>
+              <Link
+                to="/about"
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center gap-3 px-3 py-3 rounded-xl text-slate-700 hover:bg-slate-50"
+              >
+                <ShieldCheck size={19} />
+                <span className="text-sm font-medium">About Us</span>
+              </Link>
+
+              <Link
+                to="/contact"
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center gap-3 px-3 py-3 rounded-xl text-slate-700 hover:bg-slate-50"
+              >
+                <ClipboardList size={19} />
+                <span className="text-sm font-medium">Contact</span>
+              </Link>
+            </motion.div>
+          </>
         )}
       </AnimatePresence>
-    </header>
+    </>
   );
 };
 

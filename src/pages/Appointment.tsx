@@ -113,16 +113,14 @@ const Appointment = () => {
     setBookingCode(newBookingCode);
     setSubmitted(true);
 
-    // Send WhatsApp notifications (patient confirmation + admin alerts)
+    // Send WhatsApp notifications (patient confirmation + admin alerts).
+    // Server booking_code + phone se baaki sab DB se nikalta hai.
     fetch("https://aukzwkiowsfkvhehyfpu.supabase.co/functions/v1/notify-booking", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        patient_name: data.patient_name,
-        phone: data.phone,
-        address: data.address,
         booking_code: newBookingCode,
-        google_maps_link: data.google_maps_link || "",
+        phone: data.phone,
       }),
     }).catch((err) => console.error("Notify booking (WhatsApp) failed:", err));
 

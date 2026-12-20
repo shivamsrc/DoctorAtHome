@@ -4,12 +4,12 @@ import { AlertCircle, ArrowLeft } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import DoctorShell, { Field, inputCls, primaryBtn, primaryStyle } from "@/components/doctor/DoctorShell";
 
-type Mode = "signin" | "signup" | "forgot" | "reset";
+// This page is now only for doctors JOINING (/doctor/join) and for the
+// password-reset link. Normal sign in for everyone happens on /login.
+type Mode = "signup" | "reset";
 
 const TITLES: Record<Mode, [string, string]> = {
-  signin: ["Doctor sign in", "Open your DoctorAtHome dashboard."],
   signup: ["Join as a doctor", "Create your account, then complete your profile for verification."],
-  forgot: ["Reset password", "Enter your email and we'll send a reset link."],
   reset: ["Set a new password", "Choose a new password for your account."],
 };
 
@@ -27,7 +27,7 @@ export default function DoctorLogin() {
   // A password-reset email link opens this page with type=recovery in the URL hash
   const recovering = useRef(window.location.hash.includes("type=recovery"));
 
-  const [mode, setMode] = useState<Mode>(recovering.current ? "reset" : "signin");
+  const [mode] = useState<Mode>(recovering.current ? "reset" : "signup");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -41,12 +41,6 @@ export default function DoctorLogin() {
       if (data.session) navigate("/doctor/dashboard", { replace: true });
     });
   }, [navigate]);
-
-  const go = (m: Mode) => {
-    setMode(m);
-    setError(null);
-    setInfo(null);
-  };
 
   const redirectTo = `${window.location.origin}/doctor/dashboard`;
 
@@ -69,12 +63,8 @@ export default function DoctorLogin() {
     setInfo(null);
     setBusy(true);
     try {
-      if (mode === "signin") {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw error;
-        navigate("/doctor/dashboard");
-      } else if (mode === "signup") {
-        if (password.length < 8) throw new Error("Password must be at least 8 characters.");
+      if (password.length < 8) throw new Error("Password must be at least 8 characters.");
+      if (mode === "signup") {
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
@@ -83,17 +73,10 @@ export default function DoctorLogin() {
         if (error) throw error;
         if (data.session) navigate("/doctor/dashboard");
         else setInfo("Check your email and click the confirmation link, then sign in.");
-      } else if (mode === "forgot") {
-        const { error } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: `${window.location.origin}/doctor/login`,
-        });
-        if (error) throw error;
-        setInfo("Reset link sent. Check your email.");
       } else {
-        if (password.length < 8) throw new Error("Password must be at least 8 characters.");
         const { error } = await supabase.auth.updateUser({ password });
         if (error) throw error;
-        navigate("/doctor/dashboard");
+        navigate("/login");
       }
     } catch (err: any) {
       setError(err.message || "Something went wrong. Please try again.");
@@ -102,21 +85,15 @@ export default function DoctorLogin() {
     }
   };
 
-  const linkBtn = "font-semibold text-[#0d9488] hover:underline underline-offset-2";
-  const submitLabel = {
-    signin: "Sign in",
-    signup: "Create account",
-    forgot: "Send reset link",
-    reset: "Save new password",
-  }[mode];
+  const linkCls = "font-semibold text-[#0d9488] hover:underline underline-offset-2";
 
   return (
     <DoctorShell>
       <Link
-        to="/"
+        to="/login"
         className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-[#0A2558]"
       >
-        <ArrowLeft className="h-4 w-4" /> Back to website
+        <ArrowLeft className="h-4 w-4" /> Back to sign in
       </Link>
 
       <h1
@@ -127,7 +104,7 @@ export default function DoctorLogin() {
       </h1>
       <p className="mt-1.5 text-[14.5px] text-slate-500 leading-relaxed">{TITLES[mode][1]}</p>
 
-      {(mode === "signin" || mode === "signup") && (
+      {mode === "signup" && (
         <>
           <button
             type="button"
@@ -145,8 +122,8 @@ export default function DoctorLogin() {
         </>
       )}
 
-      <form onSubmit={submit} className={`space-y-4 ${mode === "forgot" || mode === "reset" ? "mt-6" : ""}`}>
-        {mode !== "reset" && (
+      <form onSubmit={submit} className={`space-y-4 ${mode === "reset" ? "mt-6" : ""}`}>
+        {mode === "signup" && (
           <Field label="Email">
             <input
               type="email"
@@ -159,19 +136,17 @@ export default function DoctorLogin() {
             />
           </Field>
         )}
-        {mode !== "forgot" && (
-          <Field label={mode === "reset" ? "New password" : "Password"}>
-            <input
-              type="password"
-              required
-              autoComplete={mode === "signin" ? "current-password" : "new-password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={mode === "signin" ? "Your password" : "At least 8 characters"}
-              className={inputCls}
-            />
-          </Field>
-        )}
+        <Field label={mode === "reset" ? "New password" : "Password"}>
+          <input
+            type="password"
+            required
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="At least 8 characters"
+            className={inputCls}
+          />
+        </Field>
 
         {error && (
           <p role="alert" className="flex items-start gap-2 text-[13px] text-red-600">
@@ -181,47 +156,14 @@ export default function DoctorLogin() {
         {info && <p className="text-[13px] text-emerald-700">{info}</p>}
 
         <button type="submit" disabled={busy} className={primaryBtn} style={primaryStyle}>
-          {busy ? "Please wait…" : submitLabel}
+          {busy ? "Please wait…" : mode === "signup" ? "Create account" : "Save new password"}
         </button>
       </form>
 
-      <div className="mt-5 space-y-2 text-center text-[13.5px] text-slate-500">
-        {mode === "signin" && (
-          <>
-            <p>
-              <button type="button" onClick={() => go("forgot")} className={linkBtn}>
-                Forgot password?
-              </button>
-            </p>
-            <p>
-              New here?{" "}
-              <button type="button" onClick={() => go("signup")} className={linkBtn}>
-                Create an account
-              </button>
-            </p>
-          </>
-        )}
-        {mode === "signup" && (
-          <p>
-            Already have an account?{" "}
-            <button type="button" onClick={() => go("signin")} className={linkBtn}>
-              Sign in
-            </button>
-          </p>
-        )}
-        {(mode === "forgot" || mode === "reset") && (
-          <p>
-            <button type="button" onClick={() => go("signin")} className={linkBtn}>
-              Back to sign in
-            </button>
-          </p>
-        )}
-      </div>
-
-      <p className="mt-8 text-center text-xs text-slate-400">
-        Looking for patient login?{" "}
-        <Link to="/login" className="font-semibold text-slate-500 hover:underline">
-          Go to patient sign in
+      <p className="mt-5 text-center text-[13.5px] text-slate-500">
+        {mode === "signup" ? "Already have an account? " : ""}
+        <Link to="/login" className={linkCls}>
+          {mode === "signup" ? "Sign in" : "Back to sign in"}
         </Link>
       </p>
     </DoctorShell>

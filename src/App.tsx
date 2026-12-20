@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import ScrollToTop from "./components/ScrollToTop";
 
+
 import Index from "./pages/Index";
 import Services from "./pages/Services";
 import Doctors from "./pages/Doctors";
@@ -22,6 +23,7 @@ import WorkWithUs from "./pages/WorkWithUs";
 import DoctorLogin from "./pages/doctor/DoctorLogin";
 import DoctorSetup from "./pages/doctor/DoctorSetup";
 import DoctorDashboard from "./pages/doctor/DoctorDashboard";
+import DoctorEditProfile from "./pages/doctor/DoctorEditProfile";
 
 const queryClient = new QueryClient();
 
@@ -48,10 +50,12 @@ const App = () => (
           <Route path="/work-with-us" element={<WorkWithUs />} />
 
           <Route path="/doctor" element={<Navigate to="/doctor/dashboard" replace />} />
-          <Route path="/doctor/login" element={<DoctorLogin />} />
+          <Route path="/doctor/login" element={<Navigate to="/login" replace />} />
+          <Route path="/doctor/join" element={<DoctorLogin />} />
           <Route path="/doctor/setup" element={<DoctorSetup />} />
           <Route path="/doctor/dashboard" element={<DoctorDashboard />} />
-
+          <Route path="/doctor/profile" element={<DoctorEditProfile />} />
+          <Route path="/doctor/profile" element={<DoctorEditProfile />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>
