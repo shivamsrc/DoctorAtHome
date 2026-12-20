@@ -51,11 +51,11 @@ export const quickPickSt: CSSProperties = {
 export const NAVY: [number, number, number] = [10, 37, 88];
 export const TEAL: [number, number, number] = [20, 184, 166];
 
-// ── PDF page geometry (header image is 1310 x 321 px) ─────────────────────
-export const HEADER_W = 164;
-export const HEADER_H = (HEADER_W * 321) / 1310; // ≈ 40.2 mm
-export const BANNER_Y = 43;
-export const CONTENT_TOP = 56;
+// ── PDF page geometry (header image is 1310 x 321 px, drawn full page width) ──
+export const HEADER_W = 210; // full A4 width, no side gaps
+export const HEADER_H = (HEADER_W * 321) / 1310; // ≈ 51.5 mm
+export const BANNER_Y = 53;
+export const CONTENT_TOP = 66;
 
 // "2026-12-19" -> "19/12/2026"
 export const fmtDate = (iso: string): string => {
@@ -168,14 +168,14 @@ export const drawDocBanner = (doc: jsPDF, title: string) => {
   doc.setTextColor(20, 20, 20);
 };
 
-// Shared clinic header. Uses the designed header image (centered);
+// Shared clinic header. Uses the designed header image (full page width, from the very top);
 // if the image could not load, a simple logo + contact header is drawn instead.
 export const drawDocHeader = (doc: jsPDF, logoDataUrl: string, marginL: number, marginR: number) => {
   const pageWidth = 210;
 
   if (headerImgData) {
     try {
-      doc.addImage(headerImgData, "JPEG", (pageWidth - HEADER_W) / 2, 1, HEADER_W, HEADER_H);
+      doc.addImage(headerImgData, "JPEG", 0, 0, HEADER_W, HEADER_H);
       return;
     } catch { /* fall through to the simple header */ }
   }
