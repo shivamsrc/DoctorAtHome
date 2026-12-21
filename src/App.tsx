@@ -1,11 +1,9 @@
-
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import ScrollToTop from "./components/ScrollToTop";
-
 
 import Index from "./pages/Index";
 import Services from "./pages/Services";
@@ -20,7 +18,6 @@ import Login from "./pages/Login";
 import MyAppointments from "./pages/MyAppointments";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import WorkWithUs from "./pages/WorkWithUs";
-import DoctorLogin from "./pages/doctor/DoctorLogin";
 import DoctorSetup from "./pages/doctor/DoctorSetup";
 import DoctorDashboard from "./pages/doctor/DoctorDashboard";
 import DoctorEditProfile from "./pages/doctor/DoctorEditProfile";
@@ -34,7 +31,7 @@ const App = () => (
       <Sonner />
 
       <BrowserRouter>
-      <ScrollToTop />
+        <ScrollToTop />
         <Routes>
           <Route path="/" element={<Index />} />
           <Route path="/services" element={<Services />} />
@@ -50,11 +47,10 @@ const App = () => (
           <Route path="/work-with-us" element={<WorkWithUs />} />
 
           <Route path="/doctor" element={<Navigate to="/doctor/dashboard" replace />} />
-          <Route path="/doctor/login" element={<Navigate to="/login" replace />} />
-          <Route path="/doctor/join" element={<DoctorLogin />} />
+          <Route path="/doctor/login" element={<Navigate to="/login?role=doctor" replace />} />
+          <Route path="/doctor/join" element={<Navigate to="/login?role=doctor" replace />} />
           <Route path="/doctor/setup" element={<DoctorSetup />} />
           <Route path="/doctor/dashboard" element={<DoctorDashboard />} />
-          <Route path="/doctor/profile" element={<DoctorEditProfile />} />
           <Route path="/doctor/profile" element={<DoctorEditProfile />} />
           <Route path="*" element={<NotFound />} />
         </Routes>

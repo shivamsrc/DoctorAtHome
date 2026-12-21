@@ -1,6 +1,5 @@
-
 import { useState, useEffect, useRef } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
@@ -8,6 +7,10 @@ import {
   Clock,
   Star,
   BadgeCheck,
+  User,
+  Stethoscope,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import logo from "../assets/doctor-home-logo-cropped.png";
@@ -25,7 +28,7 @@ const HEADING = "'Poppins', system-ui, sans-serif";
 const BODY = "'Inter', system-ui, sans-serif";
 
 type OtpPhase = "enter_mobile" | "enter_otp";
-type EmailMode = "signin" | "forgot";
+type EmailMode = "signin" | "signup" | "forgot" | "reset";
 
 const postLoginPath = async (userId: string): Promise<string> => {
   try {
@@ -68,6 +71,11 @@ const GoogleIcon = () => (
 
 export default function Login() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const isDoctor = searchParams.get("role") === "doctor";
+
+  // Password-reset email link opens this page with type=recovery in the URL hash
+  const recovering = useRef(window.location.hash.includes("type=recovery"));
 
   const [phase, setPhase] = useState<OtpPhase>("enter_mobile");
   const [mobile, setMobile] = useState("");
@@ -80,9 +88,12 @@ export default function Login() {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
 
-  const [emailMode, setEmailMode] = useState<EmailMode>("signin");
+  const [emailMode, setEmailMode] = useState<EmailMode>(
+    recovering.current ? "reset" : "signin"
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [emailLoading, setEmailLoading] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [emailInfo, setEmailInfo] = useState<string | null>(null);
@@ -100,20 +111,25 @@ export default function Login() {
   }, []);
 
   useEffect(() => {
+    if (recovering.current) return;
+
     const checkSession = async () => {
       const { data } = await supabase.auth.getSession();
 
       if (data.session) {
-        navigate(await postLoginPath(data.session.user.id), {
-          replace: true,
-        });
-      } else if (localStorage.getItem(SESSION_KEY)) {
+        navigate(
+          isDoctor
+            ? "/doctor/dashboard"
+            : await postLoginPath(data.session.user.id),
+          { replace: true }
+        );
+      } else if (!isDoctor && localStorage.getItem(SESSION_KEY)) {
         navigate("/my-appointments", { replace: true });
       }
     };
 
     checkSession();
-  }, [navigate]);
+  }, [navigate, isDoctor]);
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -121,6 +137,22 @@ export default function Login() {
     const timer = setTimeout(() => setResendIn((s) => s - 1), 1000);
     return () => clearTimeout(timer);
   }, [resendIn]);
+
+  const clearMessages = () => {
+    setEmailError(null);
+    setEmailInfo(null);
+    setGoogleError(null);
+  };
+
+  const changeRole = (role: "patient" | "doctor") => {
+    if ((role === "doctor") === isDoctor) return;
+    setSearchParams(role === "doctor" ? { role: "doctor" } : {}, {
+      replace: true,
+    });
+    setEmailMode("signin");
+    setShowPassword(false);
+    clearMessages();
+  };
 
   const handleGoogleSignIn = async () => {
     setGoogleError(null);
@@ -130,7 +162,9 @@ export default function Login() {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
-          redirectTo: `${window.location.origin}/login`,
+          redirectTo: isDoctor
+            ? `${window.location.origin}/doctor/dashboard`
+            : `${window.location.origin}/login`,
         },
       });
 
@@ -158,17 +192,78 @@ export default function Login() {
 
         if (error) throw error;
 
-        navigate(await postLoginPath(data.user.id), {
-          replace: true,
-        });
-      } else {
+        navigate(
+          isDoctor ? "/doctor/dashboard" : await postLoginPath(data.user.id),
+          { replace: true }
+        );
+      } else if (emailMode === "forgot") {
         const { error } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: `${window.location.origin}/doctor/join`,
+          redirectTo: `${window.location.origin}/login`,
         });
 
         if (error) throw error;
 
         setEmailInfo("Reset link sent. Check your email.");
+      } else if (emailMode === "signup") {
+        if (password.length < 8) {
+          throw new Error("Password must be at least 8 characters.");
+        }
+
+        // Email already registered? Then the right password just signs them in.
+        const signIn = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
+
+        if (!signIn.error && signIn.data.session) {
+          navigate("/doctor/dashboard", { replace: true });
+          return;
+        }
+
+        if (signIn.error && /email not confirmed/i.test(signIn.error.message)) {
+          throw new Error(
+            "Please confirm your email first (check your inbox), then try again."
+          );
+        }
+
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            emailRedirectTo: `${window.location.origin}/doctor/dashboard`,
+          },
+        });
+
+        if (error) throw error;
+
+        // Supabase returns a fake user (no identities) when the email already exists
+        if (
+          data.user &&
+          data.user.identities &&
+          data.user.identities.length === 0
+        ) {
+          throw new Error(
+            "This email already has an account. Enter your correct password, or use Forgot password."
+          );
+        }
+
+        if (data.session) navigate("/doctor/dashboard", { replace: true });
+        else
+          setEmailInfo(
+            "Check your email and click the confirmation link, then sign in."
+          );
+      } else {
+        // reset
+        if (password.length < 8) {
+          throw new Error("Password must be at least 8 characters.");
+        }
+
+        const { data, error } = await supabase.auth.updateUser({ password });
+        if (error) throw error;
+
+        recovering.current = false;
+        window.history.replaceState(null, "", window.location.pathname);
+        navigate(await postLoginPath(data.user.id), { replace: true });
       }
     } catch (err: any) {
       setEmailError(err.message || "Something went wrong. Please try again.");
@@ -300,10 +395,69 @@ export default function Login() {
   };
 
   const inputClass =
-    "h-[50px] w-full rounded-lg border border-slate-200 bg-white px-4 text-[14px] text-[#142C4D] outline-none transition placeholder:text-slate-400 focus:border-[#168EAB] focus:ring-2 focus:ring-[#168EAB]/10";
+    "h-11 sm:h-[50px] w-full rounded-lg border border-slate-200 bg-white px-4 text-[14px] text-[#142C4D] outline-none transition placeholder:text-slate-400 focus:border-[#168EAB] focus:ring-2 focus:ring-[#168EAB]/10";
 
   const primaryButton =
-    "flex h-[50px] w-full items-center justify-center gap-2 rounded-lg bg-[#123A64] px-4 text-[14px] font-semibold text-white transition hover:bg-[#0D2E52] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60";
+    "flex h-11 sm:h-[50px] w-full items-center justify-center gap-2 rounded-lg bg-[#123A64] px-4 text-[14px] font-semibold text-white transition hover:bg-[#0D2E52] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60";
+
+  const showOtp =
+    OTP_LOGIN_ENABLED && !isDoctor && emailMode === "signin";
+
+  // Heading + subtitle
+  let title = "Welcome back";
+  let subtitle: React.ReactNode =
+    "Sign in to manage your appointments and access trusted healthcare services.";
+
+  if (emailMode === "reset") {
+    title = "Set a new password";
+    subtitle = "Choose a new password for your account.";
+  } else if (emailMode === "forgot") {
+    title = "Reset password";
+    subtitle = "Enter your email address to receive a password reset link.";
+  } else if (isDoctor && emailMode === "signup") {
+    title = "Join as a doctor";
+    subtitle =
+      "Create your account, then complete your profile for verification.";
+  } else if (isDoctor) {
+    title = "Doctor sign in";
+    subtitle = "Sign in to manage your appointments and your doctor profile.";
+  } else if (OTP_LOGIN_ENABLED && phase === "enter_otp") {
+    title = "Verify your number";
+    subtitle = (
+      <>
+        Enter the code sent to <strong>+91 {mobile}</strong>.{" "}
+        <button
+          type="button"
+          onClick={changeNumber}
+          className="font-semibold text-[#123A64] underline"
+        >
+          Change
+        </button>
+      </>
+    );
+  }
+
+  // On phones, the plain sign-in subtitle is hidden so everything fits one screen
+  const subtitleCls =
+    emailMode === "signin"
+      ? "mt-3 hidden text-[14px] leading-6 text-slate-500 sm:block"
+      : "mt-2 text-[13px] leading-5 text-slate-500 sm:mt-3 sm:text-[14px] sm:leading-6";
+
+  const submitLabel =
+    emailMode === "signin"
+      ? "Sign in"
+      : emailMode === "signup"
+        ? "Create account"
+        : emailMode === "forgot"
+          ? "Send reset link"
+          : "Save new password";
+
+  const roleBtn = (active: boolean) =>
+    `flex h-12 items-center justify-center gap-2 rounded-xl border-2 text-[14px] font-bold transition active:scale-[0.97] ${
+      active
+        ? "border-[#123A64] bg-[#123A64] text-white shadow-md"
+        : "border-slate-200 bg-white text-[#123A64] shadow-sm hover:border-[#168EAB] hover:bg-slate-50"
+    }`;
 
   return (
     <main
@@ -378,57 +532,77 @@ export default function Login() {
         </section>
 
         {/* RIGHT PANEL - LOGIN */}
-        <section className="flex min-h-[100svh] items-center justify-center px-5 py-6 sm:px-10 lg:h-full lg:min-h-0 lg:px-12 lg:py-8 xl:px-20">
+        <section className="flex min-h-[100svh] items-center justify-center px-5 py-4 sm:px-10 sm:py-6 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:px-12 lg:py-8 xl:px-20">
           <div className="w-full max-w-[390px]">
 
-            {/* MOBILE LOGO */}
-            <div className="mb-9 lg:hidden">
-              <Link to="/" aria-label="DoctorAtHome home">
+            {/* TOP ROW: logo (mobile) + back link */}
+            <div className="mb-4 flex items-center justify-between sm:mb-6">
+              <Link to="/" aria-label="DoctorAtHome home" className="lg:hidden">
                 <img
                   src={logo}
                   alt="DoctorAtHome"
-                  className="h-12 w-auto max-w-[190px] object-contain object-left"
+                  className="h-9 w-auto max-w-[150px] object-contain object-left sm:h-12 sm:max-w-[190px]"
                 />
+              </Link>
+
+              <Link
+                to="/"
+                className="inline-flex items-center gap-1.5 text-[12px] font-medium text-slate-500 transition hover:text-[#123A64] sm:gap-2 sm:text-[13px]"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Back to website
               </Link>
             </div>
 
-            <Link
-              to="/"
-              className="mb-10 inline-flex items-center gap-2 text-[13px] font-medium text-slate-500 transition hover:text-[#123A64] lg:mb-12"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Back to website
-            </Link>
+            {/* PATIENT / DOCTOR BUTTONS */}
+            {emailMode !== "reset" && (
+              <div
+                className="mb-4 grid grid-cols-2 gap-2 sm:mb-6"
+                role="tablist"
+                aria-label="Login as"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={!isDoctor}
+                  onClick={() => changeRole("patient")}
+                  className={roleBtn(!isDoctor)}
+                >
+                  <User className="h-4 w-4" />
+                  Patient
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isDoctor}
+                  onClick={() => changeRole("doctor")}
+                  className={roleBtn(isDoctor)}
+                >
+                  <Stethoscope className="h-4 w-4" />
+                  Doctor
+                </button>
+              </div>
+            )}
 
-            <div className="mb-7">
+            <div className="mb-4 sm:mb-7">
               <h2
-                className="text-[32px] font-bold tracking-[-0.04em] text-[#142F52] sm:text-[36px]"
+                className="text-[26px] font-bold tracking-[-0.04em] text-[#142F52] sm:text-[36px]"
                 style={{ fontFamily: HEADING }}
               >
-                {emailMode === "forgot"
-                  ? "Reset password"
-                  : OTP_LOGIN_ENABLED && phase === "enter_otp"
-                    ? "Verify your number"
-                    : "Welcome back"}
+                {title}
               </h2>
 
-              <p className="mt-3 text-[14px] leading-6 text-slate-500">
-                {emailMode === "forgot"
-                  ? "Enter your email address to receive a password reset link."
-                  : OTP_LOGIN_ENABLED && phase === "enter_otp"
-                    ? <>Enter the code sent to <strong>+91 {mobile}</strong>. <button type="button" onClick={changeNumber} className="font-semibold text-[#123A64] underline">Change</button></>
-                    : "Sign in to manage your appointments and access trusted healthcare services."}
-              </p>
+              <p className={subtitleCls}>{subtitle}</p>
             </div>
 
             {/* GOOGLE LOGIN */}
-            {emailMode === "signin" && (
+            {(emailMode === "signin" || emailMode === "signup") && (
               <>
                 <button
                   type="button"
                   onClick={handleGoogleSignIn}
                   disabled={googleLoading}
-                  className="flex h-[50px] w-full items-center justify-center gap-3 rounded-lg border border-slate-200 bg-white text-[14px] font-semibold text-[#263B54] transition hover:bg-slate-50 disabled:opacity-60"
+                  className="flex h-11 w-full items-center justify-center gap-3 rounded-lg border border-slate-200 bg-white text-[14px] font-semibold text-[#263B54] transition hover:bg-slate-50 disabled:opacity-60 sm:h-[50px]"
                 >
                   {googleLoading ? <Spinner dark /> : <GoogleIcon />}
                   Continue with Google
@@ -441,7 +615,7 @@ export default function Login() {
                   </p>
                 )}
 
-                <div className="my-6 flex items-center gap-4">
+                <div className="my-4 flex items-center gap-4 sm:my-6">
                   <span className="h-px flex-1 bg-slate-200" />
                   <span className="text-[11px] font-medium text-slate-400">
                     OR CONTINUE WITH EMAIL
@@ -452,46 +626,84 @@ export default function Login() {
             )}
 
             {/* EMAIL FORM */}
-            <form onSubmit={handleEmailSubmit} className="space-y-4">
-              <div>
-                <label
-                  htmlFor="login-email"
-                  className="mb-2 block text-[13px] font-semibold text-[#243B57]"
-                >
-                  Email address
-                </label>
-
-                <input
-                  id="login-email"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className={inputClass}
-                />
-              </div>
-
-              {emailMode === "signin" && (
+            <form onSubmit={handleEmailSubmit} className="space-y-3 sm:space-y-4">
+              {emailMode !== "reset" && (
                 <div>
                   <label
-                    htmlFor="login-password"
-                    className="mb-2 block text-[13px] font-semibold text-[#243B57]"
+                    htmlFor="login-email"
+                    className="mb-1.5 block text-[13px] font-semibold text-[#243B57] sm:mb-2"
                   >
-                    Password
+                    Email address
                   </label>
 
                   <input
-                    id="login-password"
-                    type="password"
+                    id="login-email"
+                    type="email"
                     required
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter your password"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
                     className={inputClass}
                   />
+                </div>
+              )}
+
+              {emailMode !== "forgot" && (
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between sm:mb-2">
+                    <label
+                      htmlFor="login-password"
+                      className="block text-[13px] font-semibold text-[#243B57]"
+                    >
+                      {emailMode === "reset" ? "New password" : "Password"}
+                    </label>
+
+                    {emailMode === "signin" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEmailMode("forgot");
+                          clearMessages();
+                        }}
+                        className="text-[13px] font-semibold text-[#167F99] hover:underline"
+                      >
+                        Forgot password?
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="relative">
+                    <input
+                      id="login-password"
+                      type={showPassword ? "text" : "password"}
+                      required
+                      autoComplete={
+                        emailMode === "signin" ? "current-password" : "new-password"
+                      }
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={
+                        emailMode === "signin"
+                          ? "Enter your password"
+                          : "At least 8 characters"
+                      }
+                      className={`${inputClass} pr-12`}
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      className="absolute right-0 top-0 flex h-full w-12 items-center justify-center text-slate-400 transition hover:text-[#123A64]"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="h-[18px] w-[18px]" />
+                      ) : (
+                        <Eye className="h-[18px] w-[18px]" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -518,47 +730,34 @@ export default function Login() {
                     <Spinner />
                     Please wait...
                   </>
-                ) : emailMode === "signin" ? (
-                  <>
-                    Sign in
-                    <ArrowRight className="h-4 w-4" />
-                  </>
                 ) : (
-                  "Send reset link"
+                  <>
+                    {submitLabel}
+                    {(emailMode === "signin" || emailMode === "signup") && (
+                      <ArrowRight className="h-4 w-4" />
+                    )}
+                  </>
                 )}
               </button>
             </form>
 
-            <div className="mt-4 text-right">
-              {emailMode === "signin" ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmailMode("forgot");
-                    setEmailError(null);
-                    setEmailInfo(null);
-                  }}
-                  className="text-[13px] font-semibold text-[#167F99] hover:underline"
-                >
-                  Forgot password?
-                </button>
-              ) : (
+            {emailMode === "forgot" && (
+              <div className="mt-4 text-right">
                 <button
                   type="button"
                   onClick={() => {
                     setEmailMode("signin");
-                    setEmailError(null);
-                    setEmailInfo(null);
+                    clearMessages();
                   }}
                   className="text-[13px] font-semibold text-[#167F99] hover:underline"
                 >
                   Back to sign in
                 </button>
-              )}
-            </div>
+              </div>
+            )}
 
             {/* OTP */}
-            {OTP_LOGIN_ENABLED && (
+            {showOtp && (
               <div className="mt-6">
                 <div className="mb-4 flex items-center gap-3">
                   <span className="h-px flex-1 bg-slate-200" />
@@ -664,18 +863,26 @@ export default function Login() {
             )}
 
             {/* FOOTER */}
-            <div className="mt-7 border-t border-slate-100 pt-5">
-              <p className="text-center text-[13px] text-slate-500">
-                Are you a doctor?{" "}
-                <Link
-                  to="/doctor/join"
-                  className="font-semibold text-[#123A64] hover:underline"
-                >
-                  Join as a doctor
-                </Link>
-              </p>
+            <div className="mt-4 border-t border-slate-100 pt-3 sm:mt-7 sm:pt-5">
+              {isDoctor && (emailMode === "signin" || emailMode === "signup") && (
+                <p className="text-center text-[13px] text-slate-500">
+                  {emailMode === "signin"
+                    ? "New doctor? "
+                    : "Already have an account? "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmailMode(emailMode === "signin" ? "signup" : "signin");
+                      clearMessages();
+                    }}
+                    className="font-semibold text-[#123A64] hover:underline"
+                  >
+                    {emailMode === "signin" ? "Create account" : "Sign in"}
+                  </button>
+                </p>
+              )}
 
-              <p className="mt-4 text-center text-[11px] leading-5 text-slate-400">
+              <p className="mt-3 text-center text-[11px] leading-5 text-slate-400 sm:mt-4">
                 By continuing, you agree to our{" "}
                 <Link to="/terms-of-service" className="font-semibold text-slate-500 hover:underline">
                   Terms of Service
