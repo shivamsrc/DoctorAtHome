@@ -3,9 +3,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   LogOut, Search, X, Phone, MapPin, Calendar,
-  ChevronRight, ChevronLeft, ClipboardList, Clock, UserCheck, Activity, CheckCircle2, XCircle,
+  ChevronRight, ChevronLeft, ClipboardList, Clock, UserCheck, CheckCircle2, XCircle,
   Trash2, Download, Stethoscope, Plus, FileText, Eye, Receipt, MessageCircle, Menu,
-  BarChart3, IndianRupee, Bell, CalendarDays, History,
+  BarChart3, IndianRupee, Bell, CalendarDays, History, TrendingUp, Wallet,
 } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -139,6 +139,119 @@ const FollowUpBadge = () => (
 );
 
 const sectionLabelSt: React.CSSProperties = { fontSize: 12.5, fontWeight: 700, color: SLATE, margin: "0 0 8px" };
+const fieldSt: React.CSSProperties = { width: "100%", padding: "10px 12px", borderRadius: 8, border: `1px solid ${LINE}`, fontSize: 14, boxSizing: "border-box", background: "#fff", color: INK };
+const primaryBtnSt: React.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "9px 14px", borderRadius: 9, border: "none", background: `linear-gradient(135deg, ${COLORS.navy}, ${COLORS.teal})`, color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" };
+const ghostBtnSt: React.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "9px 14px", borderRadius: 9, border: `1px solid ${LINE}`, background: "#fff", color: COLORS.navy, fontSize: 13, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" };
+const cardSt: React.CSSProperties = { background: COLORS.surface, border: `1px solid ${LINE}`, borderRadius: 14, boxShadow: "0 1px 2px rgba(16,25,43,0.04)" };
+const thSt: React.CSSProperties = { textAlign: "left", padding: "10px 16px", fontSize: 11.5, fontWeight: 700, color: SLATE, textTransform: "uppercase", letterSpacing: "0.04em", background: CANVAS, borderBottom: `1px solid ${LINE}` };
+const tdSt: React.CSSProperties = { padding: "12px 16px", fontSize: 13.5, color: INK, borderBottom: `1px solid ${LINE}` };
+
+// ── Shared helpers ──
+const EXPENSE_CATEGORIES = ["Advertising", "Staff salary", "Rent", "Medicines & supplies", "Transport", "Software & website", "Other"];
+const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+const todayStr = () => new Date().toISOString().slice(0, 10);
+const monthLabel = (key: string) => {
+  const [y, m] = key.split("-");
+  return new Date(Number(y), Number(m) - 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+};
+const fmtDate = (d: string) => new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+const lastMonths = (n: number) => {
+  const out: { key: string; label: string }[] = [];
+  const now = new Date();
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    out.push({
+      key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
+      label: d.toLocaleDateString("en-IN", { month: "short" }),
+    });
+  }
+  return out;
+};
+
+// ── Small presentational components ──
+const KpiCard = ({ label, value, sub, icon, accentBg, valueColor, bg, border }: {
+  label: string; value: string; sub?: string; icon: React.ReactNode; accentBg: string;
+  valueColor?: string; bg?: string; border?: string;
+}) => (
+  <div style={{ ...cardSt, background: bg ?? COLORS.surface, border: `1px solid ${border ?? LINE}`, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 12 }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <span style={{ fontSize: 12.5, fontWeight: 600, color: SLATE }}>{label}</span>
+      <span style={{ width: 34, height: 34, borderRadius: 10, background: accentBg, display: "flex", alignItems: "center", justifyContent: "center" }}>{icon}</span>
+    </div>
+    <div>
+      <p style={{ fontFamily: FONT_HEADING, margin: 0, fontSize: 26, fontWeight: 700, color: valueColor ?? INK, letterSpacing: "-0.02em", lineHeight: 1.15 }}>{value}</p>
+      {sub && <p style={{ margin: "4px 0 0", fontSize: 12, color: SLATE }}>{sub}</p>}
+    </div>
+  </div>
+);
+
+const CardHeader = ({ title, subtitle, action }: { title: string; subtitle?: string; action?: React.ReactNode }) => (
+  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
+    <div>
+      <p style={{ margin: 0, fontSize: 14.5, fontWeight: 700, color: INK }}>{title}</p>
+      {subtitle && <p style={{ margin: "2px 0 0", fontSize: 12, color: SLATE }}>{subtitle}</p>}
+    </div>
+    {action}
+  </div>
+);
+
+const EmptyState = ({ text }: { text: string }) => (
+  <div style={{ padding: "28px 16px", textAlign: "center", fontSize: 13, color: SLATE }}>{text}</div>
+);
+
+// Grouped bar chart (pure CSS), one or two series over a list of months
+const TrendChart = ({ data, aLabel, bLabel, aColor, bColor, fmt }: {
+  data: { key: string; label: string; a: number; b?: number }[];
+  aLabel: string; bLabel?: string; aColor: string; bColor?: string; fmt: (n: number) => string;
+}) => {
+  const CHART_H = 150;
+  const max = Math.max(1, ...data.flatMap((d) => [d.a, d.b ?? 0]));
+  const barH = (v: number) => (v > 0 ? Math.max(4, Math.round((v / max) * CHART_H)) : 0);
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 16, marginBottom: 14, fontSize: 12, color: SLATE }}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><span style={{ width: 9, height: 9, borderRadius: 3, background: aColor }} />{aLabel}</span>
+        {bLabel && bColor && <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><span style={{ width: 9, height: 9, borderRadius: 3, background: bColor }} />{bLabel}</span>}
+      </div>
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 10, borderBottom: `1px solid ${LINE}` }}>
+        {data.map((d) => (
+          <div key={d.key} style={{ flex: 1, display: "flex", alignItems: "flex-end", justifyContent: "center", gap: 4, height: CHART_H }}>
+            <div title={`${aLabel}: ${fmt(d.a)}`} style={{ width: "42%", maxWidth: 30, height: barH(d.a), background: aColor, borderRadius: "5px 5px 0 0" }} />
+            {bLabel && bColor && (
+              <div title={`${bLabel}: ${fmt(d.b ?? 0)}`} style={{ width: "42%", maxWidth: 30, height: barH(d.b ?? 0), background: bColor, borderRadius: "5px 5px 0 0" }} />
+            )}
+          </div>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
+        {data.map((d) => (
+          <span key={d.key} style={{ flex: 1, textAlign: "center", fontSize: 11.5, color: SLATE, fontWeight: 600 }}>{d.label}</span>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+const Modal = ({ title, onClose, children, footer }: { title: string; onClose: () => void; children: React.ReactNode; footer: React.ReactNode }) => (
+  <>
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.45)", zIndex: 60 }} />
+    <div style={{ position: "fixed", top: "50%", left: "50%", transform: "translate(-50%, -50%)", width: "92%", maxWidth: 440, background: COLORS.surface, borderRadius: 16, zIndex: 70, boxShadow: "0 24px 64px rgba(15,23,42,0.25)" }}>
+      <div style={{ padding: "18px 22px", borderBottom: `1px solid ${LINE}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <p style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: INK, fontFamily: FONT_HEADING }}>{title}</p>
+        <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: SLATE }}><X size={20} /></button>
+      </div>
+      <div style={{ padding: 22, display: "flex", flexDirection: "column", gap: 14 }}>{children}</div>
+      <div style={{ padding: 18, borderTop: `1px solid ${LINE}`, display: "flex", gap: 10 }}>{footer}</div>
+    </div>
+  </>
+);
+
+const Labeled = ({ label, children }: { label: string; children: React.ReactNode }) => (
+  <div>
+    <p style={sectionLabelSt}>{label}</p>
+    {children}
+  </div>
+);
 
 interface QuickCreateForm {
   patientName: string;
@@ -152,6 +265,9 @@ const emptyQuickCreate = (): QuickCreateForm => ({
   patientName: "", phone: "", address: "", service: "", date: new Date().toISOString().slice(0, 10), googleMapsLink: "",
 });
 
+type ExpenseRow = { id: string; expense_date: string; category: string; description: string | null; amount: number };
+type PayoutRow = { id: string; doctor_id: string | null; payout_date: string; amount: number; note: string | null };
+
 const AdminCRM = () => {
   const [authed, setAuthed] = useState(false);
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
@@ -164,7 +280,7 @@ const AdminCRM = () => {
   const [statusTab, setStatusTab] = useState("all");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Appointment | null>(null);
-  const [view, setView] = useState<"bookings" | "doctors" | "analytics" | "calendar">("bookings");
+  const [view, setView] = useState<"bookings" | "doctors" | "analytics" | "finance" | "calendar">("bookings");
   const [focusDoctorId, setFocusDoctorId] = useState<string | null>(null);
   const [pdfMonth, setPdfMonth] = useState("all");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -185,6 +301,13 @@ const AdminCRM = () => {
   const [followUpPickerOpen, setFollowUpPickerOpen] = useState(false);
   const [followUpDateValue, setFollowUpDateValue] = useState("");
 
+  // Finance: period filter + add-expense / add-payout modals
+  const [financeMonth, setFinanceMonth] = useState("all");
+  const [showExpenseModal, setShowExpenseModal] = useState(false);
+  const [showPayoutModal, setShowPayoutModal] = useState(false);
+  const [expenseForm, setExpenseForm] = useState({ date: todayStr(), category: EXPENSE_CATEGORIES[0], description: "", amount: "" });
+  const [payoutForm, setPayoutForm] = useState({ date: todayStr(), doctorId: "", amount: "", note: "" });
+
   const [toasts, setToasts] = useState<{ id: number; message: string; type: "success" | "error" }[]>([]);
   const showToast = (message: string, type: "success" | "error" = "success") => {
     const id = Date.now() + Math.random();
@@ -204,7 +327,7 @@ const AdminCRM = () => {
 
   const queryClient = useQueryClient();
 
-  // Private prescription / invoice ko signed link se naye tab mein kholo
+  // Open the private prescription / invoice in a new tab through a signed link
   const viewDoc = async (kind: DocKind) => {
     if (!selected) return;
     setOpeningDoc(kind);
@@ -267,7 +390,7 @@ const AdminCRM = () => {
     setLoginLoading(true);
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     setLoginLoading(false);
-    if (error) setLoginError("Login galat hai. Email/password check karein.");
+    if (error) setLoginError("Incorrect email or password. Please try again.");
   };
 
   const handleLogout = async () => {
@@ -299,7 +422,9 @@ const AdminCRM = () => {
   const approvedDoctors = (doctors ?? []).filter((d: any) => !d.status || d.status === "approved");
   const pendingDoctors = (doctors ?? []).filter((d: any) => d.status === "pending");
 
-  // All invoices, used for the Analytics tab (revenue totals)
+  // Finance data: invoices (revenue), expenses and doctor payouts.
+  // expenses / doctor_payouts are new tables that are not in the generated
+  // Supabase types yet, which is why `as any` is used on them.
   const { data: allInvoices } = useQuery({
     queryKey: ["all-invoices"],
     queryFn: async () => {
@@ -307,7 +432,29 @@ const AdminCRM = () => {
       if (error) throw error;
       return data as { total_amount: number; created_at: string; booking_id: string }[];
     },
-    enabled: authed && view === "analytics",
+    enabled: authed && view === "finance",
+  });
+
+  const { data: expenses } = useQuery({
+    queryKey: ["admin-expenses"],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("expenses").select("*").order("expense_date", { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as ExpenseRow[];
+    },
+    enabled: authed && view === "finance",
+  });
+
+  const { data: payouts } = useQuery({
+    queryKey: ["admin-doctor-payouts"],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("doctor_payouts").select("*").order("payout_date", { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as PayoutRow[];
+    },
+    enabled: authed && view === "finance",
   });
 
   const { data: existingPrescription } = useQuery({
@@ -356,6 +503,62 @@ const AdminCRM = () => {
     },
   });
 
+  // ── Expenses / doctor payouts ──
+  const addExpenseMutation = useMutation({
+    mutationFn: async () => {
+      const amount = parseFloat(expenseForm.amount);
+      if (!amount || amount <= 0) throw new Error("Enter a valid amount.");
+      const { error } = await (supabase as any).from("expenses").insert({
+        expense_date: expenseForm.date,
+        category: expenseForm.category,
+        description: expenseForm.description.trim() || null,
+        amount,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-expenses"] });
+      setExpenseForm({ date: todayStr(), category: EXPENSE_CATEGORIES[0], description: "", amount: "" });
+      setShowExpenseModal(false);
+      showToast("Expense added.", "success");
+    },
+    onError: (err: any) => showToast(err.message || "Could not add the expense.", "error"),
+  });
+
+  const addPayoutMutation = useMutation({
+    mutationFn: async () => {
+      const amount = parseFloat(payoutForm.amount);
+      if (!payoutForm.doctorId) throw new Error("Select a doctor.");
+      if (!amount || amount <= 0) throw new Error("Enter a valid amount.");
+      const { error } = await (supabase as any).from("doctor_payouts").insert({
+        doctor_id: payoutForm.doctorId,
+        payout_date: payoutForm.date,
+        amount,
+        note: payoutForm.note.trim() || null,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-doctor-payouts"] });
+      setPayoutForm({ date: todayStr(), doctorId: "", amount: "", note: "" });
+      setShowPayoutModal(false);
+      showToast("Doctor payout added.", "success");
+    },
+    onError: (err: any) => showToast(err.message || "Could not add the payout.", "error"),
+  });
+
+  const deleteFinanceMutation = useMutation({
+    mutationFn: async ({ table, id }: { table: "expenses" | "doctor_payouts"; id: string }) => {
+      const { error } = await (supabase as any).from(table).delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: (_d, v) => {
+      queryClient.invalidateQueries({ queryKey: [v.table === "expenses" ? "admin-expenses" : "admin-doctor-payouts"] });
+      showToast("Entry deleted.", "success");
+    },
+    onError: (err: any) => showToast(err.message || "Could not delete the entry.", "error"),
+  });
+
   const generateBookingCode = () => {
     const d = new Date();
     const yy = d.getFullYear();
@@ -390,7 +593,7 @@ const AdminCRM = () => {
 
   const handleQuickCreate = () => {
     if (!quickCreateForm.patientName.trim() || !quickCreateForm.phone.trim()) {
-      showToast("Patient name aur phone number zaroori hai.", "error");
+      showToast("Patient name and phone number are required.", "error");
       return;
     }
     setQuickCreateSubmitting(true);
@@ -484,7 +687,7 @@ const AdminCRM = () => {
     setShowPrescriptionForm(true);
   };
 
-  // PDF -> private storage -> prescriptions row (file path save hota hai) -> WhatsApp (bina public link ke)
+  // PDF -> private storage -> prescriptions row (saves the file path) -> WhatsApp (no public link)
   const handleGeneratePrescription = async () => {
     if (!prescriptionForm || !selected) return;
     setPrescriptionSubmitting(true);
@@ -674,11 +877,26 @@ const AdminCRM = () => {
     { label: "Invoice generated", time: existingInvoice?.created_at ?? null, done: !!existingInvoice },
   ] : [];
 
-  // ── Analytics computations ──
-  const totalRevenue = (allInvoices ?? []).reduce((sum, inv) => sum + (Number(inv.total_amount) || 0), 0);
-  const thisMonthKey = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
-  const monthRevenue = (allInvoices ?? []).filter((inv) => inv.created_at?.slice(0, 7) === thisMonthKey)
-    .reduce((sum, inv) => sum + (Number(inv.total_amount) || 0), 0);
+  // ── Analytics computations (bookings, patients, doctors) ──
+  const completionRate = counts.all ? Math.round((counts.Completed / counts.all) * 100) : 0;
+  const uniquePatients = Object.keys(phoneCounts).length;
+  const repeatPatients = Object.values(phoneCounts).filter((c) => c > 1).length;
+  const followUpCount = (appointments ?? []).filter((a) => a.is_follow_up).length;
+
+  const bookingTrend = lastMonths(6).map((m) => ({
+    key: m.key,
+    label: m.label,
+    a: (appointments ?? []).filter((a) => a.created_at?.slice(0, 7) === m.key).length,
+  }));
+
+  const serviceCounts: Record<string, number> = {};
+  (appointments ?? []).forEach((a) => {
+    const s = (a.service || "").trim() || "Not specified";
+    serviceCounts[s] = (serviceCounts[s] || 0) + 1;
+  });
+  const topServices = Object.entries(serviceCounts).sort((x, y) => y[1] - x[1]).slice(0, 5);
+  const maxServiceCount = Math.max(1, ...topServices.map(([, c]) => c));
+
   const doctorStats = approvedDoctors.map((d: any) => {
     const doctorBookings = (appointments ?? []).filter((a) => a.assigned_doctor === d.name);
     const completed = doctorBookings.filter((a) => a.status === "Completed").length;
@@ -686,7 +904,70 @@ const AdminCRM = () => {
   }).sort((a, b) => b.total - a.total);
   const maxDoctorBookings = Math.max(1, ...doctorStats.map((d) => d.total));
 
+  // ── Finance computations (revenue, payouts, expenses, profit) ──
+  const thisMonthKey = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
+  const inPeriod = (d?: string | null) => financeMonth === "all" || (d ?? "").slice(0, 7) === financeMonth;
+
+  const periodInvoices = (allInvoices ?? []).filter((inv) => inPeriod(inv.created_at));
+  const periodExpenses = (expenses ?? []).filter((e) => inPeriod(e.expense_date));
+  const periodPayouts = (payouts ?? []).filter((p) => inPeriod(p.payout_date));
+
+  const totalRevenue = periodInvoices.reduce((sum, inv) => sum + (Number(inv.total_amount) || 0), 0);
+  const totalPayouts = periodPayouts.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  const totalExpenses = periodExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+  const totalCosts = totalPayouts + totalExpenses;
+  const netProfit = totalRevenue - totalCosts;
+  const profitMargin = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
+
+  const financeMonthKeys = Array.from(new Set([
+    thisMonthKey,
+    ...(allInvoices ?? []).map((i) => i.created_at?.slice(0, 7)),
+    ...(expenses ?? []).map((e) => e.expense_date?.slice(0, 7)),
+    ...(payouts ?? []).map((p) => p.payout_date?.slice(0, 7)),
+  ].filter(Boolean) as string[])).sort().reverse();
+
+  const financeTrend = lastMonths(6).map((m) => ({
+    key: m.key,
+    label: m.label,
+    a: (allInvoices ?? []).filter((i) => i.created_at?.slice(0, 7) === m.key).reduce((s, i) => s + (Number(i.total_amount) || 0), 0),
+    b:
+      (payouts ?? []).filter((p) => p.payout_date?.slice(0, 7) === m.key).reduce((s, p) => s + (Number(p.amount) || 0), 0) +
+      (expenses ?? []).filter((e) => e.expense_date?.slice(0, 7) === m.key).reduce((s, e) => s + (Number(e.amount) || 0), 0),
+  }));
+
+  const expenseByCategory: Record<string, number> = {};
+  periodExpenses.forEach((e) => { expenseByCategory[e.category] = (expenseByCategory[e.category] || 0) + (Number(e.amount) || 0); });
+  const costRows = [
+    { label: "Doctor payouts", amount: totalPayouts, color: COLORS.navy },
+    ...Object.entries(expenseByCategory).map(([label, amount]) => ({ label, amount, color: COLORS.teal })),
+  ].filter((r) => r.amount > 0).sort((a, b) => b.amount - a.amount);
+
+  const doctorNameById = (id: string | null) => (doctors ?? []).find((d: any) => d.id === id)?.name ?? "Unknown doctor";
+
+  const handleExportLedger = () => {
+    const rows: string[][] = [["Date", "Type", "Category / Doctor", "Details", "Amount (INR)"]];
+    periodInvoices.forEach((i) => rows.push([
+      i.created_at.slice(0, 10), "Revenue", "Invoice",
+      (appointments ?? []).find((a) => a.id === i.booking_id)?.booking_code ?? "", String(i.total_amount),
+    ]));
+    periodPayouts.forEach((p) => rows.push([p.payout_date, "Doctor payout", doctorNameById(p.doctor_id), p.note ?? "", String(p.amount)]));
+    periodExpenses.forEach((e) => rows.push([e.expense_date, "Expense", e.category, e.description ?? "", String(e.amount)]));
+    const body = rows.slice(1).sort((x, y) => x[0].localeCompare(y[0]));
+    const csv = [rows[0], ...body].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `finance-${financeMonth}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const bellCount = counts.Pending + pendingDoctors.length;
+
+  const pageTitle: Record<typeof view, string> = {
+    bookings: "Bookings", calendar: "Calendar", analytics: "Analytics", finance: "Finance", doctors: "Doctors",
+  };
 
   const sidebarContent = (
     <>
@@ -711,6 +992,7 @@ const AdminCRM = () => {
           { key: "bookings" as const, label: "Bookings", icon: ClipboardList },
           { key: "calendar" as const, label: "Calendar", icon: CalendarDays },
           { key: "analytics" as const, label: "Analytics", icon: BarChart3 },
+          { key: "finance" as const, label: "Finance", icon: Wallet },
           { key: "doctors" as const, label: "Doctors", icon: Stethoscope },
         ].map((item) => {
           const active = view === item.key;
@@ -771,7 +1053,7 @@ const AdminCRM = () => {
               <Menu size={18} />
             </button>
             <h1 style={{ fontFamily: FONT_HEADING, fontSize: 21, fontWeight: 700, color: COLORS.navy, margin: 0, whiteSpace: "nowrap" }}>
-              {view === "bookings" ? "Bookings" : view === "doctors" ? "Doctors" : view === "calendar" ? "Calendar" : "Analytics"}
+              {pageTitle[view]}
             </h1>
 
             {view === "bookings" && (
@@ -792,10 +1074,10 @@ const AdminCRM = () => {
                     return <option key={key} value={key}>{label}</option>;
                   })}
                 </select>
-                <button onClick={handleDownloadPDF} style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 8, border: `1px solid ${LINE}`, background: "#fff", color: COLORS.navy, fontSize: 13, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}>
+                <button onClick={handleDownloadPDF} style={ghostBtnSt}>
                   <Download size={14} /> Export
                 </button>
-                <button onClick={() => setShowQuickCreate(true)} style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 8, border: "none", background: `linear-gradient(135deg, ${COLORS.navy}, ${COLORS.teal})`, color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}>
+                <button onClick={() => setShowQuickCreate(true)} style={primaryBtnSt}>
                   <Plus size={14} /> New booking
                 </button>
               </>
@@ -828,7 +1110,7 @@ const AdminCRM = () => {
                       </button>
                     ))}
                     {(appointments ?? []).filter((a) => a.status === "Pending").length === 0 && pendingDoctors.length === 0 && (
-                      <p style={{ padding: "16px 14px", fontSize: 12.5, color: SLATE, margin: 0 }}>Nothing pending — all caught up.</p>
+                      <p style={{ padding: "16px 14px", fontSize: 12.5, color: SLATE, margin: 0 }}>Nothing pending. You're all caught up.</p>
                     )}
                     {(appointments ?? []).filter((a) => a.status === "Pending").slice(0, 6).map((a) => (
                       <button key={a.id} onClick={() => { setSelected(a); setNotifOpen(false); setView("bookings"); }}
@@ -1036,77 +1318,70 @@ const AdminCRM = () => {
           </div>
         )}
 
+        {/* ═════════ ANALYTICS ═════════ */}
         {view === "analytics" && (
-          <div style={{ padding: 24, flex: 1 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14, marginBottom: 20 }}>
-              <div style={{ background: COLORS.surface, border: `1px solid ${LINE}`, borderRadius: 14, padding: 18, display: "flex", alignItems: "center", gap: 14 }}>
-                <div style={{ width: 42, height: 42, borderRadius: 11, background: GREEN_BG, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                  <IndianRupee size={19} color={GREEN} />
-                </div>
-                <div>
-                  <p style={{ margin: 0, fontSize: 12, color: SLATE, fontWeight: 600 }}>Total revenue</p>
-                  <p style={{ fontFamily: FONT_HEADING, margin: "1px 0 0", fontSize: 22, fontWeight: 700, color: INK }}>₹{totalRevenue.toFixed(0)}</p>
-                </div>
-              </div>
-              <div style={{ background: COLORS.surface, border: `1px solid ${LINE}`, borderRadius: 14, padding: 18, display: "flex", alignItems: "center", gap: 14 }}>
-                <div style={{ width: 42, height: 42, borderRadius: 11, background: BLUE_BG, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                  <Calendar size={19} color={BLUE} />
-                </div>
-                <div>
-                  <p style={{ margin: 0, fontSize: 12, color: SLATE, fontWeight: 600 }}>This month</p>
-                  <p style={{ fontFamily: FONT_HEADING, margin: "1px 0 0", fontSize: 22, fontWeight: 700, color: INK }}>₹{monthRevenue.toFixed(0)}</p>
-                </div>
-              </div>
-              <div style={{ background: COLORS.surface, border: `1px solid ${LINE}`, borderRadius: 14, padding: 18, display: "flex", alignItems: "center", gap: 14 }}>
-                <div style={{ width: 42, height: 42, borderRadius: 11, background: TEAL_BG, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                  <Receipt size={19} color={COLORS.teal} />
-                </div>
-                <div>
-                  <p style={{ margin: 0, fontSize: 12, color: SLATE, fontWeight: 600 }}>Invoices raised</p>
-                  <p style={{ fontFamily: FONT_HEADING, margin: "1px 0 0", fontSize: 22, fontWeight: 700, color: INK }}>{(allInvoices ?? []).length}</p>
-                </div>
-              </div>
+          <div style={{ padding: 24, flex: 1, maxWidth: 1180, width: "100%", boxSizing: "border-box" }}>
+            <div style={{ marginBottom: 18 }}>
+              <p style={{ margin: 0, fontSize: 13, color: SLATE }}>Booking volume, patient base and doctor activity across the platform.</p>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "minmax(220px, 320px) 1fr", gap: 16, marginBottom: 16 }} className="dah-analytics-grid">
-              <div style={{ background: COLORS.surface, border: `1px solid ${LINE}`, borderRadius: 14, padding: 20, display: "flex", flexDirection: "column", alignItems: "center" }}>
-                <p style={{ margin: "0 0 16px", fontSize: 14, fontWeight: 700, color: INK, alignSelf: "flex-start" }}>Status distribution</p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 14, marginBottom: 16 }}>
+              <KpiCard label="Total bookings" value={String(counts.all)} sub={`${counts.Pending} pending · ${counts["In Progress"]} in progress`}
+                icon={<ClipboardList size={17} color={BLUE} />} accentBg={BLUE_BG} />
+              <KpiCard label="Completion rate" value={`${completionRate}%`} sub={`${counts.Completed} completed · ${counts.Cancelled} cancelled`}
+                icon={<CheckCircle2 size={17} color={GREEN} />} accentBg={GREEN_BG} />
+              <KpiCard label="Unique patients" value={String(uniquePatients)} sub={`${repeatPatients} returning patient${repeatPatients === 1 ? "" : "s"}`}
+                icon={<UserCheck size={17} color="#0F766E" />} accentBg={TEAL_BG} />
+              <KpiCard label="Follow-up bookings" value={String(followUpCount)} sub="Scheduled from prescriptions"
+                icon={<Clock size={17} color={AMBER} />} accentBg={AMBER_BG} />
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 16, marginBottom: 16 }} className="dah-two-col">
+              <div style={{ ...cardSt, padding: 20 }}>
+                <CardHeader title="Bookings trend" subtitle="New bookings per month, last 6 months" />
+                <TrendChart data={bookingTrend} aLabel="Bookings" aColor={COLORS.navy} fmt={(n) => `${n} booking${n === 1 ? "" : "s"}`} />
+              </div>
+
+              <div style={{ ...cardSt, padding: 20, display: "flex", flexDirection: "column" }}>
+                <CardHeader title="Status distribution" subtitle="All bookings by current status" />
                 {(() => {
                   const total = counts.all || 1;
                   const segs = STATUS_OPTIONS.map((s) => ({ s, pct: (counts[s] / total) * 100, color: STATUS_STYLES[s].dot }));
                   let acc = 0;
                   const stops = segs.map((seg) => { const start = acc; acc += seg.pct; return `${seg.color} ${start}% ${acc}%`; }).join(", ");
                   return (
-                    <>
-                      <div style={{ width: 140, height: 140, borderRadius: "50%", background: counts.all ? `conic-gradient(${stops})` : LINE, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                        <div style={{ width: 92, height: 92, borderRadius: "50%", background: COLORS.surface, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
-                          <p style={{ margin: 0, fontFamily: FONT_HEADING, fontSize: 22, fontWeight: 700, color: INK }}>{counts.all}</p>
-                          <p style={{ margin: 0, fontSize: 10.5, color: SLATE }}>bookings</p>
+                    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", flex: 1, justifyContent: "center" }}>
+                      <div style={{ width: 150, height: 150, borderRadius: "50%", background: counts.all ? `conic-gradient(${stops})` : LINE, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                        <div style={{ width: 100, height: 100, borderRadius: "50%", background: COLORS.surface, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+                          <p style={{ margin: 0, fontFamily: FONT_HEADING, fontSize: 24, fontWeight: 700, color: INK }}>{counts.all}</p>
+                          <p style={{ margin: 0, fontSize: 11, color: SLATE }}>bookings</p>
                         </div>
                       </div>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 16, width: "100%" }}>
-                        {segs.filter((s) => s.pct > 0).map((seg) => (
-                          <div key={seg.s} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
-                            <span style={{ width: 8, height: 8, borderRadius: "50%", background: seg.color, flexShrink: 0 }} />
+                      <div style={{ display: "flex", flexDirection: "column", gap: 7, marginTop: 18, width: "100%" }}>
+                        {segs.map((seg) => (
+                          <div key={seg.s} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                            <span style={{ width: 9, height: 9, borderRadius: "50%", background: seg.color, flexShrink: 0 }} />
                             <span style={{ color: SLATE, flex: 1 }}>{seg.s}</span>
                             <span style={{ color: INK, fontWeight: 700 }}>{counts[seg.s]}</span>
                           </div>
                         ))}
                       </div>
-                    </>
+                    </div>
                   );
                 })()}
               </div>
+            </div>
 
-              <div style={{ background: COLORS.surface, border: `1px solid ${LINE}`, borderRadius: 14, padding: 20 }}>
-                <p style={{ margin: "0 0 14px", fontSize: 14, fontWeight: 700, color: INK }}>Doctor performance</p>
-                {doctorStats.length === 0 && <p style={{ fontSize: 13, color: SLATE }}>No doctors added yet.</p>}
-                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 16 }} className="dah-two-col">
+              <div style={{ ...cardSt, padding: 20 }}>
+                <CardHeader title="Doctor performance" subtitle="Bookings assigned and completed per doctor" />
+                {doctorStats.length === 0 && <EmptyState text="No approved doctors yet." />}
+                <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                   {doctorStats.map((d) => (
                     <div key={d.name}>
-                      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
                         <span style={{ fontSize: 13, fontWeight: 600, color: INK }}>{d.name}</span>
-                        <span style={{ fontSize: 12, color: SLATE }}>{d.completed} completed / {d.total} total</span>
+                        <span style={{ fontSize: 12, color: SLATE }}>{d.completed} completed of {d.total}</span>
                       </div>
                       <div style={{ height: 8, borderRadius: 999, background: CANVAS, overflow: "hidden" }}>
                         <div style={{ height: "100%", width: `${(d.total / maxDoctorBookings) * 100}%`, background: `linear-gradient(90deg, ${COLORS.navy}, ${COLORS.teal})`, borderRadius: 999 }} />
@@ -1115,6 +1390,171 @@ const AdminCRM = () => {
                   ))}
                 </div>
               </div>
+
+              <div style={{ ...cardSt, padding: 20 }}>
+                <CardHeader title="Top services" subtitle="Most requested services" />
+                {topServices.length === 0 && <EmptyState text="No bookings yet." />}
+                <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                  {topServices.map(([name, count]) => (
+                    <div key={name}>
+                      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5, gap: 10 }}>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: INK, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
+                        <span style={{ fontSize: 12, color: SLATE, flexShrink: 0 }}>{count}</span>
+                      </div>
+                      <div style={{ height: 8, borderRadius: 999, background: CANVAS, overflow: "hidden" }}>
+                        <div style={{ height: "100%", width: `${(count / maxServiceCount) * 100}%`, background: COLORS.teal, borderRadius: 999 }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ═════════ FINANCE ═════════ */}
+        {view === "finance" && (
+          <div style={{ padding: 24, flex: 1, maxWidth: 1180, width: "100%", boxSizing: "border-box" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 18 }}>
+              <p style={{ margin: 0, fontSize: 13, color: SLATE }}>Revenue is taken from invoices. Add doctor payouts and expenses to see your net profit.</p>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <select value={financeMonth} onChange={(e) => setFinanceMonth(e.target.value)}
+                  style={{ padding: "9px 10px", borderRadius: 9, border: `1px solid ${LINE}`, fontSize: 13, background: "#fff", fontWeight: 600, color: INK }}>
+                  <option value="all">All time</option>
+                  {financeMonthKeys.map((key) => <option key={key} value={key}>{monthLabel(key)}</option>)}
+                </select>
+                <button onClick={handleExportLedger} style={ghostBtnSt}><Download size={14} /> Export CSV</button>
+              </div>
+            </div>
+
+            {/* KPIs */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 14, marginBottom: 16 }}>
+              <KpiCard label="Revenue" value={inr(totalRevenue)} sub={`${periodInvoices.length} invoice${periodInvoices.length === 1 ? "" : "s"}`}
+                icon={<IndianRupee size={17} color={GREEN} />} accentBg={GREEN_BG} />
+              <KpiCard label="Doctor payouts" value={inr(totalPayouts)} sub={`${periodPayouts.length} payment${periodPayouts.length === 1 ? "" : "s"}`}
+                icon={<Stethoscope size={17} color={BLUE} />} accentBg={BLUE_BG} />
+              <KpiCard label="Operating expenses" value={inr(totalExpenses)} sub={`${periodExpenses.length} entr${periodExpenses.length === 1 ? "y" : "ies"}`}
+                icon={<Wallet size={17} color={AMBER} />} accentBg={AMBER_BG} />
+              <KpiCard
+                label={netProfit >= 0 ? "Net profit" : "Net loss"}
+                value={inr(Math.abs(netProfit))}
+                sub={totalRevenue > 0 ? `${profitMargin.toFixed(0)}% margin` : "Revenue minus payouts and expenses"}
+                icon={<TrendingUp size={17} color={netProfit >= 0 ? GREEN : ROSE} />}
+                accentBg="#fff"
+                valueColor={netProfit >= 0 ? GREEN : ROSE}
+                bg={netProfit >= 0 ? GREEN_BG : ROSE_BG}
+                border={netProfit >= 0 ? "#BFE3CE" : "#F0B8B3"}
+              />
+            </div>
+
+            {/* Trend + cost breakdown */}
+            <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 16, marginBottom: 16 }} className="dah-two-col">
+              <div style={{ ...cardSt, padding: 20 }}>
+                <CardHeader title="Revenue vs costs" subtitle="Last 6 months (payouts + expenses counted as costs)" />
+                <TrendChart data={financeTrend} aLabel="Revenue" bLabel="Costs" aColor={COLORS.teal} bColor={COLORS.navy} fmt={inr} />
+              </div>
+
+              <div style={{ ...cardSt, padding: 20 }}>
+                <CardHeader title="Cost breakdown" subtitle={`Total costs: ${inr(totalCosts)}`} />
+                {costRows.length === 0 && <EmptyState text="No costs recorded for this period." />}
+                <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                  {costRows.map((r) => (
+                    <div key={r.label}>
+                      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: INK }}>{r.label}</span>
+                        <span style={{ fontSize: 12, color: SLATE }}>{inr(r.amount)} · {((r.amount / totalCosts) * 100).toFixed(0)}%</span>
+                      </div>
+                      <div style={{ height: 8, borderRadius: 999, background: CANVAS, overflow: "hidden" }}>
+                        <div style={{ height: "100%", width: `${(r.amount / totalCosts) * 100}%`, background: r.color, borderRadius: 999 }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Doctor payouts table */}
+            <div style={{ ...cardSt, marginBottom: 16, overflow: "hidden" }}>
+              <div style={{ padding: "18px 20px 0" }}>
+                <CardHeader
+                  title="Doctor payouts"
+                  subtitle={`${periodPayouts.length} payment${periodPayouts.length === 1 ? "" : "s"} · ${inr(totalPayouts)} total`}
+                  action={<button onClick={() => setShowPayoutModal(true)} style={primaryBtnSt}><Plus size={14} /> Add payout</button>}
+                />
+              </div>
+              {periodPayouts.length === 0 ? <EmptyState text="No doctor payouts recorded for this period." /> : (
+                <div style={{ overflowX: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 480 }}>
+                    <thead>
+                      <tr>
+                        <th style={thSt}>Date</th>
+                        <th style={thSt}>Doctor</th>
+                        <th style={thSt}>Note</th>
+                        <th style={{ ...thSt, textAlign: "right" }}>Amount</th>
+                        <th style={{ ...thSt, width: 44 }} />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {periodPayouts.map((p) => (
+                        <tr key={p.id}>
+                          <td style={{ ...tdSt, color: SLATE, whiteSpace: "nowrap" }}>{fmtDate(p.payout_date)}</td>
+                          <td style={{ ...tdSt, fontWeight: 600 }}>{doctorNameById(p.doctor_id)}</td>
+                          <td style={{ ...tdSt, color: SLATE }}>{p.note || "—"}</td>
+                          <td style={{ ...tdSt, textAlign: "right", fontWeight: 700 }}>{inr(Number(p.amount))}</td>
+                          <td style={{ ...tdSt, textAlign: "right" }}>
+                            <button title="Delete" onClick={() => { if (confirm("Delete this payout entry?")) deleteFinanceMutation.mutate({ table: "doctor_payouts", id: p.id }); }}
+                              style={{ background: "none", border: "none", cursor: "pointer", color: "#A6AEBB", display: "flex", padding: 4 }}>
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Expenses table */}
+            <div style={{ ...cardSt, overflow: "hidden" }}>
+              <div style={{ padding: "18px 20px 0" }}>
+                <CardHeader
+                  title="Operating expenses"
+                  subtitle={`${periodExpenses.length} entr${periodExpenses.length === 1 ? "y" : "ies"} · ${inr(totalExpenses)} total`}
+                  action={<button onClick={() => setShowExpenseModal(true)} style={primaryBtnSt}><Plus size={14} /> Add expense</button>}
+                />
+              </div>
+              {periodExpenses.length === 0 ? <EmptyState text="No expenses recorded for this period." /> : (
+                <div style={{ overflowX: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 480 }}>
+                    <thead>
+                      <tr>
+                        <th style={thSt}>Date</th>
+                        <th style={thSt}>Category</th>
+                        <th style={thSt}>Details</th>
+                        <th style={{ ...thSt, textAlign: "right" }}>Amount</th>
+                        <th style={{ ...thSt, width: 44 }} />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {periodExpenses.map((e) => (
+                        <tr key={e.id}>
+                          <td style={{ ...tdSt, color: SLATE, whiteSpace: "nowrap" }}>{fmtDate(e.expense_date)}</td>
+                          <td style={{ ...tdSt, fontWeight: 600 }}>{e.category}</td>
+                          <td style={{ ...tdSt, color: SLATE }}>{e.description || "—"}</td>
+                          <td style={{ ...tdSt, textAlign: "right", fontWeight: 700 }}>{inr(Number(e.amount))}</td>
+                          <td style={{ ...tdSt, textAlign: "right" }}>
+                            <button title="Delete" onClick={() => { if (confirm("Delete this expense entry?")) deleteFinanceMutation.mutate({ table: "expenses", id: e.id }); }}
+                              style={{ background: "none", border: "none", cursor: "pointer", color: "#A6AEBB", display: "flex", padding: 4 }}>
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1238,7 +1678,7 @@ const AdminCRM = () => {
                 </div>
               )}
 
-              {/* Patient history — other bookings from the same phone number */}
+              {/* Patient history: other bookings from the same phone number */}
               {(() => {
                 const previousVisits = (appointments ?? [])
                   .filter((a) => a.phone === selected.phone && a.id !== selected.id)
@@ -1249,7 +1689,7 @@ const AdminCRM = () => {
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
                       <History size={14} color={BLUE} />
                       <p style={{ margin: 0, fontSize: 12.5, fontWeight: 700, color: BLUE }}>
-                        Returning patient — {previousVisits.length} previous visit{previousVisits.length > 1 ? "s" : ""}
+                        Returning patient · {previousVisits.length} previous visit{previousVisits.length > 1 ? "s" : ""}
                       </p>
                     </div>
                     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -1418,6 +1858,73 @@ const AdminCRM = () => {
         </>
       )}
 
+      {/* ── Add doctor payout modal ── */}
+      {showPayoutModal && (
+        <Modal
+          title="Add doctor payout"
+          onClose={() => setShowPayoutModal(false)}
+          footer={
+            <>
+              <button onClick={() => setShowPayoutModal(false)} style={{ ...ghostBtnSt, flex: 1, color: SLATE }}>Cancel</button>
+              <button onClick={() => addPayoutMutation.mutate()} disabled={addPayoutMutation.isPending} style={{ ...primaryBtnSt, flex: 2, opacity: addPayoutMutation.isPending ? 0.7 : 1 }}>
+                {addPayoutMutation.isPending ? "Saving…" : "Save payout"}
+              </button>
+            </>
+          }
+        >
+          <Labeled label="Doctor">
+            <select value={payoutForm.doctorId} onChange={(e) => setPayoutForm((f) => ({ ...f, doctorId: e.target.value }))} style={fieldSt}>
+              <option value="">Select a doctor</option>
+              {approvedDoctors.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </Labeled>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <Labeled label="Amount (₹)">
+              <input type="number" min="0" placeholder="0" value={payoutForm.amount} onChange={(e) => setPayoutForm((f) => ({ ...f, amount: e.target.value }))} style={fieldSt} />
+            </Labeled>
+            <Labeled label="Date">
+              <input type="date" value={payoutForm.date} onChange={(e) => setPayoutForm((f) => ({ ...f, date: e.target.value }))} style={fieldSt} />
+            </Labeled>
+          </div>
+          <Labeled label="Note (optional)">
+            <input placeholder="e.g. booking ID or settlement period" value={payoutForm.note} onChange={(e) => setPayoutForm((f) => ({ ...f, note: e.target.value }))} style={fieldSt} />
+          </Labeled>
+        </Modal>
+      )}
+
+      {/* ── Add expense modal ── */}
+      {showExpenseModal && (
+        <Modal
+          title="Add expense"
+          onClose={() => setShowExpenseModal(false)}
+          footer={
+            <>
+              <button onClick={() => setShowExpenseModal(false)} style={{ ...ghostBtnSt, flex: 1, color: SLATE }}>Cancel</button>
+              <button onClick={() => addExpenseMutation.mutate()} disabled={addExpenseMutation.isPending} style={{ ...primaryBtnSt, flex: 2, opacity: addExpenseMutation.isPending ? 0.7 : 1 }}>
+                {addExpenseMutation.isPending ? "Saving…" : "Save expense"}
+              </button>
+            </>
+          }
+        >
+          <Labeled label="Category">
+            <select value={expenseForm.category} onChange={(e) => setExpenseForm((f) => ({ ...f, category: e.target.value }))} style={fieldSt}>
+              {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </Labeled>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <Labeled label="Amount (₹)">
+              <input type="number" min="0" placeholder="0" value={expenseForm.amount} onChange={(e) => setExpenseForm((f) => ({ ...f, amount: e.target.value }))} style={fieldSt} />
+            </Labeled>
+            <Labeled label="Date">
+              <input type="date" value={expenseForm.date} onChange={(e) => setExpenseForm((f) => ({ ...f, date: e.target.value }))} style={fieldSt} />
+            </Labeled>
+          </div>
+          <Labeled label="Details (optional)">
+            <input placeholder="e.g. Facebook ads, December" value={expenseForm.description} onChange={(e) => setExpenseForm((f) => ({ ...f, description: e.target.value }))} style={fieldSt} />
+          </Labeled>
+        </Modal>
+      )}
+
       {showPrescriptionForm && prescriptionForm && (
         <PrescriptionModal form={prescriptionForm} setForm={setPrescriptionForm} onClose={() => setShowPrescriptionForm(false)} onGenerate={handleGeneratePrescription} submitting={prescriptionSubmitting} />
       )}
@@ -1440,13 +1947,15 @@ const AdminCRM = () => {
       </div>
 
       <style>{`
+        @media (max-width: 900px) {
+          .dah-two-col { grid-template-columns: 1fr !important; }
+        }
         @media (max-width: 768px) {
           .dah-sidebar-desktop { display: none !important; }
           .dah-table-desktop { display: none !important; }
           .dah-cards-mobile { display: flex !important; }
           .dah-menu-mobile { display: flex !important; }
           .dah-collapse-desktop { display: none !important; }
-          .dah-analytics-grid { grid-template-columns: 1fr !important; }
         }
         @keyframes dah-toast-in {
           from { opacity: 0; transform: translateY(-8px); }
