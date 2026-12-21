@@ -20,6 +20,7 @@ const SUPABASE_FUNCTIONS_URL =
   "https://aukzwkiowsfkvhehyfpu.supabase.co/functions/v1";
 
 const SESSION_KEY = "dah_patient_session_token";
+const ROLE_KEY = "dah_login_role";
 const RESEND_SECONDS = 30;
 const OTP_LOGIN_ENABLED = false;
 
@@ -117,8 +118,13 @@ export default function Login() {
       const { data } = await supabase.auth.getSession();
 
       if (data.session) {
+        // Role chosen before Google redirect is remembered in localStorage
+        const wantsDoctor =
+          isDoctor || localStorage.getItem(ROLE_KEY) === "doctor";
+        localStorage.removeItem(ROLE_KEY);
+
         navigate(
-          isDoctor
+          wantsDoctor
             ? "/doctor/dashboard"
             : await postLoginPath(data.session.user.id),
           { replace: true }
@@ -159,11 +165,14 @@ export default function Login() {
     setGoogleLoading(true);
 
     try {
+      // Remember the chosen role, Google redirect loses it
+      localStorage.setItem(ROLE_KEY, isDoctor ? "doctor" : "patient");
+
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
           redirectTo: isDoctor
-            ? `${window.location.origin}/doctor/dashboard`
+            ? `${window.location.origin}/login?role=doctor`
             : `${window.location.origin}/login`,
         },
       });
@@ -226,11 +235,13 @@ export default function Login() {
           );
         }
 
+        localStorage.setItem(ROLE_KEY, "doctor");
+
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
           options: {
-            emailRedirectTo: `${window.location.origin}/doctor/dashboard`,
+            emailRedirectTo: `${window.location.origin}/login?role=doctor`,
           },
         });
 

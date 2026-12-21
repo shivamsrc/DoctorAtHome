@@ -90,7 +90,7 @@ const GoogleGIcon = ({ className = "h-4 w-4" }: { className?: string }) => (
 );
 
 const GOOGLE_RATING = "4.9";
-const GOOGLE_REVIEW_COUNT = 164;
+const GOOGLE_REVIEW_COUNT = 170;
 // TODO: replace with the exact Google Maps / Business place link
 const GOOGLE_REVIEWS_URL = "https://www.google.com/search?q=Doctor+At+Home+Bhopal+reviews";
 
