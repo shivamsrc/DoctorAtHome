@@ -14,7 +14,7 @@ import newLogo from "../../assets/doctor-home-logo-cropped.png";
 
 import { COLORS, FONT_HEADING, FONT_BODY, type Appointment } from "./pdfShared";
 import {
-  PrescriptionModal, emptyPrescriptionForm, buildPrescriptionPdf,
+  PrescriptionModal, emptyPrescriptionForm, buildPrescriptionPdf, ADVICE_OPTIONS,
   type PrescriptionForm,
 } from "./PrescriptionModal";
 import {
@@ -23,6 +23,7 @@ import {
 } from "./InvoiceModal";
 import DoctorsAdminPanel from "./DoctorsAdminPanel";
 import { openDocument, type DocKind } from "@/lib/documents";
+import { loadDraft, saveDraft, clearDraft, clearAllDrafts } from "@/lib/formDraft";
 
 const fontLinkId = "dah-crm-font";
 if (typeof document !== "undefined" && !document.getElementById(fontLinkId)) {
@@ -318,10 +319,25 @@ const AdminCRM = () => {
   const [showPrescriptionForm, setShowPrescriptionForm] = useState(false);
   const [prescriptionForm, setPrescriptionForm] = useState<PrescriptionForm | null>(null);
   const [prescriptionSubmitting, setPrescriptionSubmitting] = useState(false);
+  // Jis prescription ko admin review kar raha hai (null = nayi ban rahi hai)
+  const [reviewId, setReviewId] = useState<string | null>(null);
 
   const [showInvoiceForm, setShowInvoiceForm] = useState(false);
   const [invoiceForm, setInvoiceForm] = useState<InvoiceForm | null>(null);
   const [invoiceSubmitting, setInvoiceSubmitting] = useState(false);
+  const [reviewInvoiceId, setReviewInvoiceId] = useState<string | null>(null);
+
+  // Form ka draft: har booking ka alag
+  const rxDraftKey = (bookingId: string, rxId: string | null) => `rx:${bookingId}:${rxId ?? "new"}`;
+  const invDraftKey = (bookingId: string, invId: string | null) => `inv:${bookingId}:${invId ?? "new"}`;
+
+  useEffect(() => {
+    if (showPrescriptionForm && prescriptionForm && selected) saveDraft(rxDraftKey(selected.id, reviewId), prescriptionForm);
+  }, [showPrescriptionForm, prescriptionForm, selected?.id, reviewId]);
+
+  useEffect(() => {
+    if (showInvoiceForm && invoiceForm && selected) saveDraft(invDraftKey(selected.id, reviewInvoiceId), invoiceForm);
+  }, [showInvoiceForm, invoiceForm, selected?.id, reviewInvoiceId]);
 
   const [openingDoc, setOpeningDoc] = useState<DocKind | null>(null);
 
@@ -394,6 +410,7 @@ const AdminCRM = () => {
   };
 
   const handleLogout = async () => {
+    clearAllDrafts();
     await supabase.auth.signOut();
     setAuthed(false);
   };
@@ -428,7 +445,8 @@ const AdminCRM = () => {
   const { data: allInvoices } = useQuery({
     queryKey: ["all-invoices"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("invoices").select("total_amount, created_at, booking_id");
+      const { data, error } = await (supabase as any)
+        .from("invoices").select("total_amount, created_at, booking_id").eq("status", "sent");
       if (error) throw error;
       return data as { total_amount: number; created_at: string; booking_id: string }[];
     },
@@ -461,24 +479,52 @@ const AdminCRM = () => {
     queryKey: ["prescription-for-booking", selected?.id],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("prescriptions").select("id, pdf_url, created_at, follow_up, follow_up_booking_id")
+        .from("prescriptions").select("*")
         .eq("booking_id", selected!.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (error) throw error;
-      return data;
+      return data as any;
     },
     enabled: authed && !!selected,
+    refetchInterval: 30000,
+  });
+
+  // Prescriptions jo admin review ka wait kar rahi hain
+  const { data: pendingRx = [] } = useQuery({
+    queryKey: ["pending-prescriptions"],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("prescriptions").select("id, booking_id, patient_name, created_at")
+        .eq("status", "pending_review").order("created_at", { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as { id: string; booking_id: string; patient_name: string; created_at: string }[];
+    },
+    enabled: authed,
+    refetchInterval: 30000,
   });
 
   const { data: existingInvoice } = useQuery({
     queryKey: ["invoice-for-booking", selected?.id],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("invoices").select("id, pdf_url, invoice_number, total_amount, created_at")
+        .from("invoices").select("*")
         .eq("booking_id", selected!.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (error) throw error;
-      return data;
+      return data as any;
     },
     enabled: authed && !!selected,
+  });
+
+  const { data: pendingInvoices = [] } = useQuery({
+    queryKey: ["pending-invoices"],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("invoices").select("id, booking_id, invoice_number")
+        .eq("status", "pending_review").order("created_at", { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as { id: string; booking_id: string; invoice_number: string }[];
+    },
+    enabled: authed,
+    refetchInterval: 30000,
   });
 
   const updateMutation = useMutation({
@@ -683,11 +729,43 @@ const AdminCRM = () => {
   };
 
   const openPrescriptionForm = (a: Appointment) => {
-    setPrescriptionForm(emptyPrescriptionForm(a));
+    setReviewId(null);
+    setPrescriptionForm(loadDraft(rxDraftKey(a.id, null), emptyPrescriptionForm(a)));
     setShowPrescriptionForm(true);
   };
 
-  // PDF -> private storage -> prescriptions row (saves the file path) -> WhatsApp (no public link)
+  // Saved prescription ko wapas form mein bharna, taaki admin check / edit kar sake
+  const openReviewForm = (a: Appointment, rx: any) => {
+    const doc: any = (doctors ?? []).find((d: any) => d.id === rx.doctor_id);
+    const base = emptyPrescriptionForm(a, doc);
+    const advice: string[] = Array.isArray(rx.advice) ? rx.advice : [];
+    const vitals = rx.vitals ?? {};
+    const exam = rx.examination ?? {};
+    setReviewId(rx.id);
+    const fromDb: PrescriptionForm = {
+      ...base,
+      patientName: rx.patient_name ?? "",
+      ageSex: rx.age_sex ?? "",
+      address: rx.address ?? "",
+      date: rx.prescription_date ?? base.date,
+      doctorName: rx.doctor_name ?? base.doctorName,
+      doctorQualification: rx.doctor_qualification ?? base.doctorQualification,
+      chiefComplaints: rx.chief_complaints ?? "",
+      clinicalAssessment: rx.clinical_assessment ?? "",
+      rbs: vitals.rbs ?? "", bp: vitals.bp ?? "", pr: vitals.pr ?? "", spo2: vitals.spo2 ?? "", temp: vitals.temp ?? "",
+      pastHistory: rx.past_history ?? "",
+      cns: exam.cns ?? "", cvs: exam.cvs ?? "", rs: exam.rs ?? "", pa: exam.pa ?? "", othersExam: exam.others ?? "",
+      medicines: Array.isArray(rx.medicines) && rx.medicines.length ? rx.medicines : base.medicines,
+      investigations: rx.investigations ?? "",
+      adviceChecked: advice.filter((x) => ADVICE_OPTIONS.includes(x)),
+      adviceCustom: advice.filter((x) => !ADVICE_OPTIONS.includes(x)).join("; "),
+      followUp: rx.follow_up ?? "",
+    };
+    setPrescriptionForm(loadDraft(rxDraftKey(a.id, rx.id), fromDb));
+    setShowPrescriptionForm(true);
+  };
+
+  // Nayi: PDF + row save (pending_review). Review: edited PDF + row update -> sent -> WhatsApp
   const handleGeneratePrescription = async () => {
     if (!prescriptionForm || !selected) return;
     setPrescriptionSubmitting(true);
@@ -698,8 +776,8 @@ const AdminCRM = () => {
       const fileName = `prescription-${selected.booking_code}-${Date.now()}.pdf`;
       const { error: uploadError } = await supabase.storage.from("prescriptions").upload(fileName, pdfBlob, { contentType: "application/pdf", upsert: false });
       if (uploadError) throw uploadError;
-      const { error: insertError } = await supabase.from("prescriptions").insert({
-        booking_id: selected.id, patient_name: prescriptionForm.patientName, age_sex: prescriptionForm.ageSex,
+      const fields = {
+        patient_name: prescriptionForm.patientName, age_sex: prescriptionForm.ageSex,
         address: prescriptionForm.address, prescription_date: prescriptionForm.date,
         chief_complaints: prescriptionForm.chiefComplaints, clinical_assessment: prescriptionForm.clinicalAssessment,
         vitals: { rbs: prescriptionForm.rbs, bp: prescriptionForm.bp, pr: prescriptionForm.pr, spo2: prescriptionForm.spo2, temp: prescriptionForm.temp },
@@ -709,29 +787,59 @@ const AdminCRM = () => {
         investigations: prescriptionForm.investigations,
         advice: [...prescriptionForm.adviceChecked, ...(prescriptionForm.adviceCustom.trim() ? [prescriptionForm.adviceCustom.trim()] : [])],
         follow_up: prescriptionForm.followUp, pdf_url: fileName,
-      });
-      if (insertError) throw insertError;
-      supabase.functions
-        .invoke("send-whatsapp", { body: { kind: "prescription", booking_id: selected.id } })
-        .then(({ error }) => {
-          if (error) {
-            console.error("WhatsApp notify failed:", error);
-            showToast("Prescription saved, but the WhatsApp message could not be sent", "error");
-          }
-        });
-      showToast("Prescription generated and the patient has been notified!", "success");
+        doctor_name: prescriptionForm.doctorName, doctor_qualification: prescriptionForm.doctorQualification,
+      };
+
+      if (reviewId) {
+        const { data: updated, error: updateError } = await (supabase as any).from("prescriptions")
+          .update({ ...fields, status: "sent", sent_at: new Date().toISOString() })
+          .eq("id", reviewId).eq("status", "pending_review")
+          .select("id");
+        if (updateError) throw updateError;
+        if (!updated?.length) throw new Error("This prescription has already been sent");
+
+        const { error: notifyError } = await supabase.functions
+          .invoke("send-whatsapp", { body: { kind: "prescription", booking_id: selected.id } });
+        if (notifyError) {
+          console.error("WhatsApp notify failed:", notifyError);
+          showToast("Prescription approved, but the WhatsApp message could not be sent", "error");
+        } else {
+          showToast("Prescription sent to the patient!", "success");
+        }
+      } else {
+        const { error: insertError } = await supabase.from("prescriptions")
+          .insert({ booking_id: selected.id, ...fields } as any);
+        if (insertError) throw insertError;
+        showToast("Prescription saved. Review it and send to the patient.", "success");
+      }
+
       queryClient.invalidateQueries({ queryKey: ["prescription-for-booking", selected.id] });
+      queryClient.invalidateQueries({ queryKey: ["pending-prescriptions"] });
+      clearDraft(rxDraftKey(selected.id, reviewId));
       setShowPrescriptionForm(false);
     } catch (err: any) {
       console.error(err);
-      showToast("Failed to generate prescription: " + (err.message || "Unknown error"), "error");
+      showToast("Failed to save prescription: " + (err.message || "Unknown error"), "error");
     } finally {
       setPrescriptionSubmitting(false);
     }
   };
 
   const openInvoiceForm = (a: Appointment) => {
-    setInvoiceForm(emptyInvoiceForm(a));
+    setReviewInvoiceId(null);
+    setInvoiceForm(loadDraft(invDraftKey(a.id, null), emptyInvoiceForm(a)));
+    setShowInvoiceForm(true);
+  };
+
+  // Saved invoice ko wapas form mein bharna (form_data mein poora form save hota hai)
+  const openInvoiceReview = (a: Appointment, inv: any) => {
+    const base = emptyInvoiceForm(a);
+    const saved: Partial<InvoiceForm> = inv.form_data ?? {
+      billNo: inv.invoice_number,
+      items: (inv.items ?? []).map((it: any) => ({ particulars: it.particulars, qty: String(it.qty), rate: String(it.rate) })),
+    };
+    setReviewInvoiceId(inv.id);
+    setInvoiceForm(loadDraft(invDraftKey(a.id, inv.id), { ...base, ...saved }));
     setShowInvoiceForm(true);
   };
 
@@ -747,26 +855,43 @@ const AdminCRM = () => {
       if (uploadError) throw uploadError;
       const validItems = invoiceForm.items.filter((it) => it.particulars.trim());
       const totalAmount = validItems.reduce((sum, it) => sum + (parseFloat(it.qty) || 0) * (parseFloat(it.rate) || 0), 0);
-      const { error: insertError } = await supabase.from("invoices").insert({
-        booking_id: selected.id, invoice_number: invoiceForm.billNo,
+      const fields = {
+        invoice_number: invoiceForm.billNo,
         items: validItems.map((it) => ({ particulars: it.particulars, qty: parseFloat(it.qty) || 0, rate: parseFloat(it.rate) || 0, amount: (parseFloat(it.qty) || 0) * (parseFloat(it.rate) || 0) })),
-        total_amount: totalAmount, pdf_url: fileName,
-      });
-      if (insertError) throw insertError;
-      supabase.functions
-        .invoke("send-whatsapp", { body: { kind: "invoice", booking_id: selected.id } })
-        .then(({ error }) => {
-          if (error) {
-            console.error("WhatsApp notify failed:", error);
-            showToast("Invoice saved, but the WhatsApp message could not be sent", "error");
-          }
-        });
-      showToast("Invoice generated and the patient has been notified!", "success");
+        total_amount: totalAmount, pdf_url: fileName, form_data: invoiceForm,
+      };
+
+      if (reviewInvoiceId) {
+        const { data: updated, error: updateError } = await (supabase as any).from("invoices")
+          .update({ ...fields, status: "sent", sent_at: new Date().toISOString() })
+          .eq("id", reviewInvoiceId).eq("status", "pending_review")
+          .select("id");
+        if (updateError) throw updateError;
+        if (!updated?.length) throw new Error("This invoice has already been sent");
+
+        const { error: notifyError } = await supabase.functions
+          .invoke("send-whatsapp", { body: { kind: "invoice", booking_id: selected.id } });
+        if (notifyError) {
+          console.error("WhatsApp notify failed:", notifyError);
+          showToast("Invoice approved, but the WhatsApp message could not be sent", "error");
+        } else {
+          showToast("Invoice sent to the patient!", "success");
+        }
+      } else {
+        const { error: insertError } = await supabase.from("invoices")
+          .insert({ booking_id: selected.id, ...fields } as any);
+        if (insertError) throw insertError;
+        showToast("Invoice saved. Review it and send to the patient.", "success");
+      }
+
       queryClient.invalidateQueries({ queryKey: ["invoice-for-booking", selected.id] });
+      queryClient.invalidateQueries({ queryKey: ["pending-invoices"] });
+      queryClient.invalidateQueries({ queryKey: ["all-invoices"] });
+      clearDraft(invDraftKey(selected.id, reviewInvoiceId));
       setShowInvoiceForm(false);
     } catch (err: any) {
       console.error(err);
-      showToast("Failed to generate invoice: " + (err.message || "Unknown error"), "error");
+      showToast("Failed to save invoice: " + (err.message || "Unknown error"), "error");
     } finally {
       setInvoiceSubmitting(false);
     }
@@ -1149,6 +1274,38 @@ const AdminCRM = () => {
             </div>
           </div>
         </header>
+
+        {view === "bookings" && pendingRx.length > 0 && (
+          <div style={{ margin: 16, padding: 14, borderRadius: 12, background: AMBER_BG, border: `1px solid ${AMBER}` }}>
+            <p style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 700, color: AMBER }}>Prescriptions waiting for review ({pendingRx.length})</p>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {pendingRx.map((p) => {
+                const appt = (appointments ?? []).find((x) => x.id === p.booking_id);
+                return appt ? (
+                  <button key={p.id} type="button" onClick={() => setSelected(appt)} style={ghostBtnSt}>
+                    {p.patient_name} · {appt.booking_code}
+                  </button>
+                ) : null;
+              })}
+            </div>
+          </div>
+        )}
+
+        {view === "bookings" && pendingInvoices.length > 0 && (
+          <div style={{ margin: 16, padding: 14, borderRadius: 12, background: BLUE_BG, border: `1px solid ${BLUE}` }}>
+            <p style={{ margin: "0 0 8px", fontSize: 13, fontWeight: 700, color: BLUE }}>Invoices waiting for review ({pendingInvoices.length})</p>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {pendingInvoices.map((p) => {
+                const appt = (appointments ?? []).find((x) => x.id === p.booking_id);
+                return appt ? (
+                  <button key={p.id} type="button" onClick={() => setSelected(appt)} style={ghostBtnSt}>
+                    {appt.patient_name} · {p.invoice_number}
+                  </button>
+                ) : null;
+              })}
+            </div>
+          </div>
+        )}
 
         {view === "bookings" && (
         <>
@@ -1747,6 +1904,11 @@ const AdminCRM = () => {
               <div>
                 <p style={sectionLabelSt}>Documents</p>
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {existingPrescription?.status === "pending_review" && (
+                    <button type="button" onClick={() => openReviewForm(selected, existingPrescription)} style={primaryBtnSt}>
+                      <FileText size={16} /> Review and send prescription
+                    </button>
+                  )}
                   {existingPrescription?.pdf_url ? (
                     <button type="button" onClick={() => viewDoc("prescription")} disabled={openingDoc === "prescription"} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "11px", borderRadius: 9, border: `1.5px solid ${COLORS.teal}`, background: TEAL_BG, color: "#0F766E", fontSize: 13.5, fontWeight: 700, cursor: "pointer", boxSizing: "border-box", opacity: openingDoc === "prescription" ? 0.7 : 1 }}>
                       <Eye size={16} /> {openingDoc === "prescription" ? "Opening…" : "View prescription"}
@@ -1754,6 +1916,11 @@ const AdminCRM = () => {
                   ) : (
                     <button onClick={() => openPrescriptionForm(selected)} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "11px", borderRadius: 9, border: `1.5px solid ${LINE}`, background: "#fff", color: INK, fontSize: 13.5, fontWeight: 700, cursor: "pointer" }}>
                       <FileText size={16} color={COLORS.teal} /> Generate prescription
+                    </button>
+                  )}
+                  {existingInvoice?.status === "pending_review" && (
+                    <button type="button" onClick={() => openInvoiceReview(selected, existingInvoice)} style={primaryBtnSt}>
+                      <Receipt size={16} /> Review and send invoice
                     </button>
                   )}
                   {existingInvoice?.pdf_url ? (
@@ -1926,10 +2093,14 @@ const AdminCRM = () => {
       )}
 
       {showPrescriptionForm && prescriptionForm && (
-        <PrescriptionModal form={prescriptionForm} setForm={setPrescriptionForm} onClose={() => setShowPrescriptionForm(false)} onGenerate={handleGeneratePrescription} submitting={prescriptionSubmitting} />
+        <PrescriptionModal form={prescriptionForm} setForm={setPrescriptionForm} onClose={() => setShowPrescriptionForm(false)} onGenerate={handleGeneratePrescription} submitting={prescriptionSubmitting}
+          title={reviewId ? "Review Prescription" : "Generate Prescription"}
+          submitLabel={reviewId ? "Approve & Send" : "Save for Review"} />
       )}
       {showInvoiceForm && invoiceForm && (
-        <InvoiceModal form={invoiceForm} setForm={setInvoiceForm} onClose={() => setShowInvoiceForm(false)} onGenerate={handleGenerateInvoice} submitting={invoiceSubmitting} />
+        <InvoiceModal form={invoiceForm} setForm={setInvoiceForm} onClose={() => setShowInvoiceForm(false)} onGenerate={handleGenerateInvoice} submitting={invoiceSubmitting}
+          title={reviewInvoiceId ? "Review Invoice" : "Generate Invoice"}
+          submitLabel={reviewInvoiceId ? "Approve & Send" : "Save for Review"} />
       )}
 
       {/* ── Toasts ── */}

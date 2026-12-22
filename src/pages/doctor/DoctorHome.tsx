@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -9,6 +9,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { db, type DoctorRow } from "@/hooks/useDoctor";
 import { openDocument } from "@/lib/documents";
+import { loadDraft, saveDraft, clearDraft, clearAllDrafts } from "@/lib/formDraft";
 import logo from "@/assets/doctor-home-logo.png";
 import brandLogo from "@/assets/doctor-home-logo-cropped.png";
 import type { Appointment } from "../admin/pdfShared";
@@ -164,6 +165,15 @@ export default function DoctorHome({ doctor, onLogout }: { doctor: DoctorRow; on
   const [rxForm, setRxForm] = useState<PrescriptionForm | null>(null);
   const [rxBusy, setRxBusy] = useState(false);
 
+  useEffect(() => {
+    if (rxFor && rxForm) saveDraft(`rx:${rxFor.id}:doctor`, rxForm);
+  }, [rxFor, rxForm]);
+
+  const logout = () => {
+    clearAllDrafts();
+    onLogout();
+  };
+
   // RLS returns only the bookings the admin assigned to this doctor
   const { data: appointments = [], isLoading } = useQuery({
     queryKey: ["doctor-appointments", doctor.id],
@@ -225,10 +235,10 @@ export default function DoctorHome({ doctor, onLogout }: { doctor: DoctorRow; on
 
   const openRx = (a: Appointment) => {
     setRxFor(a);
-    setRxForm(emptyPrescriptionForm(a, doctor));
+    setRxForm(loadDraft(`rx:${a.id}:doctor`, emptyPrescriptionForm(a, doctor)));
   };
 
-  // PDF -> private storage -> prescriptions row (file path save hota hai, public link nahi) -> WhatsApp to the patient
+  // PDF -> private storage -> prescriptions row (file path save hota hai, public link nahi) -> admin review (patient ko admin bhejega)
   const generateRx = async () => {
     if (!rxForm || !rxFor) return;
     setRxBusy(true);
@@ -253,20 +263,13 @@ export default function DoctorHome({ doctor, onLogout }: { doctor: DoctorRow; on
         investigations: rxForm.investigations,
         advice: [...rxForm.adviceChecked, ...(rxForm.adviceCustom.trim() ? [rxForm.adviceCustom.trim()] : [])],
         follow_up: rxForm.followUp, pdf_url: fileName,
-      });
+        doctor_name: rxForm.doctorName, doctor_qualification: rxForm.doctorQualification,
+      } as any);
       if (insertError) throw insertError;
 
-      supabase.functions
-        .invoke("send-whatsapp", { body: { kind: "prescription", booking_id: rxFor.id } })
-        .then(({ error }) => {
-          if (error) {
-            console.error("WhatsApp notify failed:", error);
-            toast.error("Prescription saved, but the WhatsApp message could not be sent");
-          }
-        });
-
-      toast.success("Prescription generated and the patient has been notified");
+      toast.success("Prescription sent to admin for review");
       queryClient.invalidateQueries({ queryKey: ["doctor-prescriptions"] });
+      clearDraft(`rx:${rxFor.id}:doctor`);
       setRxFor(null);
       setRxForm(null);
     } catch (err: any) {
@@ -325,7 +328,7 @@ export default function DoctorHome({ doctor, onLogout }: { doctor: DoctorRow; on
           </div>
           <button
             type="button"
-            onClick={onLogout}
+            onClick={logout}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[13.5px] font-semibold text-slate-600 transition hover:bg-red-50 hover:text-red-600"
           >
             <LogOut className="h-4 w-4" /> Log out
@@ -342,7 +345,7 @@ export default function DoctorHome({ doctor, onLogout }: { doctor: DoctorRow; on
           <Link to="/doctor/profile" aria-label="My profile" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-50">
             <UserRound className="h-5 w-5" />
           </Link>
-          <button type="button" onClick={onLogout} aria-label="Log out" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-red-50 hover:text-red-600">
+          <button type="button" onClick={logout} aria-label="Log out" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-red-50 hover:text-red-600">
             <LogOut className="h-5 w-5" />
           </button>
         </div>

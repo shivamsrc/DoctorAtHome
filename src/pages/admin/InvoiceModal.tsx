@@ -344,10 +344,12 @@ interface InvoiceModalProps {
   onClose: () => void;
   onGenerate: () => void;
   submitting: boolean;
+  title?: string;
+  submitLabel?: string;
 }
 
 // The invoice form modal — all field editing lives here via setForm
-export const InvoiceModal = ({ form, setForm, onClose, onGenerate, submitting }: InvoiceModalProps) => {
+export const InvoiceModal = ({ form, setForm, onClose, onGenerate, submitting, title = "Generate Invoice", submitLabel = "Save for Review" }: InvoiceModalProps) => {
   const updateField = (field: keyof InvoiceForm, value: any) => {
     setForm((prev) => prev ? { ...prev, [field]: value } : prev);
   };
@@ -390,7 +392,7 @@ export const InvoiceModal = ({ form, setForm, onClose, onGenerate, submitting }:
 
   return (
     <>
-      <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.45)", zIndex: 60 }} />
+      <div style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.45)", zIndex: 60 }} />
       <div style={{
         position: "fixed", top: "50%", left: "50%", transform: "translate(-50%, -50%)",
         width: "94%", maxWidth: 660, maxHeight: "90vh", background: COLORS.surface, borderRadius: 16,
@@ -399,7 +401,7 @@ export const InvoiceModal = ({ form, setForm, onClose, onGenerate, submitting }:
         <div style={{ padding: "18px 22px", borderBottom: `1px solid ${COLORS.border}`, display: "flex", justifyContent: "space-between", alignItems: "center", background: `linear-gradient(135deg, ${COLORS.navy}, #0d3a8a)`, borderRadius: "16px 16px 0 0" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <Receipt size={18} color="#fff" />
-            <p style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: "#fff", fontFamily: FONT_HEADING }}>Generate Invoice</p>
+            <p style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: "#fff", fontFamily: FONT_HEADING }}>{title}</p>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             {/* Sirf localhost (dev) pe dikhta hai, production site pe nahi */}
@@ -557,7 +559,7 @@ export const InvoiceModal = ({ form, setForm, onClose, onGenerate, submitting }:
             disabled={submitting}
             style={{ flex: 2, padding: "11px", borderRadius: 9, border: "none", background: `linear-gradient(135deg, ${COLORS.navy}, ${COLORS.teal})`, color: "#fff", fontSize: 13.5, fontWeight: 700, cursor: "pointer", opacity: submitting ? 0.7 : 1 }}
           >
-            {submitting ? "Generating..." : "Generate & Send"}
+            {submitting ? "Please wait..." : submitLabel}
           </button>
         </div>
       </div>

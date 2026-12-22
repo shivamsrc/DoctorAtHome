@@ -490,10 +490,12 @@ interface PrescriptionModalProps {
   onClose: () => void;
   onGenerate: () => void;
   submitting: boolean;
+  title?: string;
+  submitLabel?: string;
 }
 
 // The prescription form modal — all field editing lives here via setForm
-export const PrescriptionModal = ({ form, setForm, onClose, onGenerate, submitting }: PrescriptionModalProps) => {
+export const PrescriptionModal = ({ form, setForm, onClose, onGenerate, submitting, title = "Generate Prescription", submitLabel = "Send for Review" }: PrescriptionModalProps) => {
   const updateField = (field: keyof PrescriptionForm, value: any) => {
     setForm((prev) => prev ? { ...prev, [field]: value } : prev);
   };
@@ -544,7 +546,7 @@ export const PrescriptionModal = ({ form, setForm, onClose, onGenerate, submitti
 
   return (
     <>
-      <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.45)", zIndex: 60 }} />
+      <div style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.45)", zIndex: 60 }} />
       <div style={{
         position: "fixed", top: "50%", left: "50%", transform: "translate(-50%, -50%)",
         width: "94%", maxWidth: 640, maxHeight: "90vh", background: COLORS.surface, borderRadius: 16,
@@ -553,7 +555,7 @@ export const PrescriptionModal = ({ form, setForm, onClose, onGenerate, submitti
         <div style={{ padding: "18px 22px", borderBottom: `1px solid ${COLORS.border}`, display: "flex", justifyContent: "space-between", alignItems: "center", background: `linear-gradient(135deg, ${COLORS.navy}, #0d3a8a)`, borderRadius: "16px 16px 0 0" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <FileText size={18} color="#fff" />
-            <p style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: "#fff", fontFamily: FONT_HEADING }}>Generate Prescription</p>
+            <p style={{ margin: 0, fontSize: 15.5, fontWeight: 700, color: "#fff", fontFamily: FONT_HEADING }}>{title}</p>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             {/* Sirf localhost (dev) pe dikhta hai, production site pe nahi */}
@@ -788,7 +790,7 @@ export const PrescriptionModal = ({ form, setForm, onClose, onGenerate, submitti
             disabled={submitting}
             style={{ flex: 2, padding: "11px", borderRadius: 9, border: "none", background: `linear-gradient(135deg, ${COLORS.navy}, ${COLORS.teal})`, color: "#fff", fontSize: 13.5, fontWeight: 700, cursor: "pointer", opacity: submitting ? 0.7 : 1 }}
           >
-            {submitting ? "Generating..." : "Generate & Send"}
+            {submitting ? "Please wait..." : submitLabel}
           </button>
         </div>
       </div>
