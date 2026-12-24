@@ -8,7 +8,6 @@ import DoctorShell, { Field, fileCls, inputCls, primaryBtn, primaryStyle } from 
 
 const IMG_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const DOC_TYPES = [...IMG_TYPES, "application/pdf"];
-const MAX_PHOTO = 2 * 1024 * 1024;
 const MAX_DOC = 5 * 1024 * 1024;
 
 const ext = (f: File) => (f.name.split(".").pop() || "bin").toLowerCase();
@@ -34,7 +33,7 @@ export default function DoctorEditProfile() {
     city: "",
     bio: "",
   });
-  const [files, setFiles] = useState<{ photo?: File; aadhaar?: File; degree?: File }>({});
+  const [files, setFiles] = useState<{ aadhaar?: File; degree?: File }>({});
   const [priv, setPriv] = useState<{ phone?: string | null; aadhaar_path?: string | null; degree_path?: string | null }>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,7 +73,7 @@ export default function DoctorEditProfile() {
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
-  const pick = (k: "photo" | "aadhaar" | "degree") => (e: React.ChangeEvent<HTMLInputElement>) =>
+  const pick = (k: "aadhaar" | "degree") => (e: React.ChangeEvent<HTMLInputElement>) =>
     setFiles((f) => ({ ...f, [k]: e.target.files?.[0] }));
 
   const submit = async (e: React.FormEvent) => {
@@ -94,7 +93,6 @@ export default function DoctorEditProfile() {
       return fail("Fill in specialization, qualification and city.");
     if (!Number.isFinite(exp) || exp < 0 || exp > 60) return fail("Enter your years of experience (0–60).");
     const fileProblem =
-      badFile(files.photo, IMG_TYPES, MAX_PHOTO, "Photo") ||
       badFile(files.aadhaar, DOC_TYPES, MAX_DOC, "Aadhaar") ||
       badFile(files.degree, DOC_TYPES, MAX_DOC, "Degree certificate");
     if (fileProblem) return fail(fileProblem);
@@ -137,10 +135,6 @@ export default function DoctorEditProfile() {
       if (specialization !== doctor.specialization) fields.specialization = specialization;
       if (qualification !== (doctor.qualification ?? "")) fields.qualification = qualification;
       if (exp !== doctor.experience) fields.experience = exp;
-      if (files.photo) {
-        const p = await upload("doctor-photos", "photo", files.photo);
-        fields.image = supabase.storage.from("doctor-photos").getPublicUrl(p).data.publicUrl;
-      }
 
       const { error: dErr } = await db.from("doctors").update(fields).eq("id", doctor.id);
       if (dErr) throw dErr;
@@ -183,7 +177,7 @@ export default function DoctorEditProfile() {
       <p className="mt-3 flex items-start gap-2 rounded-xl bg-amber-50 px-4 py-3 text-[13px] leading-relaxed text-amber-800">
         <ShieldAlert className="mt-0.5 h-4 w-4 flex-shrink-0" />
         Changing your name, specialization, qualification, experience, Aadhaar or degree needs verification again, and
-        your dashboard stays closed until our team approves. Photo, phone, languages, city and bio save right away.
+        your dashboard stays closed until our team approves. Phone, languages, city and bio save right away.
       </p>
 
       <form onSubmit={submit} className="mt-7 space-y-5">
@@ -232,9 +226,7 @@ export default function DoctorEditProfile() {
             placeholder="A line or two about your practice."
           />
         </Field>
-        <Field label="Replace profile photo (optional, JPG, PNG or WebP, up to 2 MB)">
-          <input type="file" accept={IMG_TYPES.join(",")} onChange={pick("photo")} className={fileCls} />
-        </Field>
+        <p className="text-[13px] text-slate-500">To change your profile photo, please contact the DoctorAtHome team.</p>
 
         {error && (
           <p role="alert" className="flex items-start gap-2 text-[13px] text-red-600">

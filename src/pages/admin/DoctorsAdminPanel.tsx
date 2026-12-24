@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Stethoscope, Plus, Trash2, X, FileText } from "lucide-react";
+import { Stethoscope, Plus, Trash2, X, FileText, Download, Upload } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { COLORS, FONT_HEADING } from "./pdfShared";
 
@@ -180,6 +180,55 @@ export default function DoctorsAdminPanel({ doctors, focusId, onFocusHandled, sh
     queryClient.invalidateQueries({ queryKey: ["doctors"] });
   };
 
+  // Photo download, taaki admin background badal sake
+  const downloadPhoto = async (d: any) => {
+    try {
+      const res = await fetch(d.image);
+      if (!res.ok) throw new Error();
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const ext = blob.type.split("/")[1]?.replace("jpeg", "jpg") || "jpg";
+      a.download = `${String(d.name).trim().replace(/[^a-z0-9]+/gi, "-")}.${ext}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      showToast("Could not download the photo", "error");
+    }
+  };
+
+  // Nayi photo upload (sirf admin)
+  const changePhoto = async (doctorId: string, file: File) => {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      showToast("Use a JPG, PNG or WebP photo", "error");
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      showToast("Photo is too large (max 2 MB)", "error");
+      return;
+    }
+    setBusy(true);
+    try {
+      const ext = file.type.split("/")[1].replace("jpeg", "jpg");
+      const path = `${doctorId}/photo-${Date.now()}.${ext}`;
+      const { error: upErr } = await supabase.storage.from("doctor-photos").upload(path, file, { contentType: file.type });
+      if (upErr) throw upErr;
+      const image = supabase.storage.from("doctor-photos").getPublicUrl(path).data.publicUrl;
+      const { error } = await (supabase as any).from("doctors").update({ image }).eq("id", doctorId).select("id").single();
+      if (error) throw error;
+      showToast("Photo updated", "success");
+      refresh();
+      queryClient.invalidateQueries({ queryKey: ["doctors"] });
+    } catch (e: any) {
+      showToast(e?.message || "Could not update the photo", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const sorted = [...doctors].sort(
     (a, b) => (ORDER[statusOf(a)] ?? 9) - (ORDER[statusOf(b)] ?? 9) || String(a.name).localeCompare(String(b.name))
   );
@@ -301,6 +350,35 @@ export default function DoctorsAdminPanel({ doctors, focusId, onFocusHandled, sh
                   Rejected: {open.rejection_reason}
                 </div>
               )}
+
+              {/* Photo: download, background badlo, wapas upload */}
+              <div>
+                <p style={{ margin: "0 0 8px", fontSize: 12.5, fontWeight: 700, color: SLATE }}>Profile photo</p>
+                <div style={{ display: "flex", gap: 10 }}>
+                  {open.image && (
+                    <button
+                      onClick={() => downloadPhoto(open)}
+                      style={{ ...btn("#fff", COLORS.navy, `1px solid ${LINE}`), display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
+                    >
+                      <Download size={15} /> Download Photo
+                    </button>
+                  )}
+                  <label style={{ ...btn(TEAL_BG, "#0F766E", `1.5px solid ${COLORS.teal}`), display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                    <Upload size={15} /> {busy ? "Please wait…" : "Change Photo"}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={busy}
+                      style={{ display: "none" }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (file) changePhoto(open.id, file);
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
                 <Info label="Specialization" value={open.specialization} />
